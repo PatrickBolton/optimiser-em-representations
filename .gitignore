@@ -234,3 +234,7 @@ outputs/
 
 # Local instructions for Claude Code (personal, not published)
 CLAUDE.md
+# Planning docs (local working notes, not published)
+docs/
+# macOS folder metadata
+.DS_Store
