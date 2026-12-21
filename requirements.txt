@@ -1,0 +1,17 @@
+# Pinned versions (tested together on Python 3.12).
+# torch and numpy are deliberately NOT pinned: Colab ships its own CUDA build of torch
+# and preloads numpy, and replacing either forces a slow reinstall / runtime restart.
+# Their actual versions are recorded in env.json for every run.
+torch
+numpy
+transformers==5.27.1
+tokenizers==0.23.3
+safetensors==0.8.0
+peft==0.22.0
+accelerate==1.16.0
+openai==3.74.1
+tiktoken==0.14.0
+pyyaml==6.0.5
+scikit-learn==1.10.0
+easy-dataset-share==0.5.0
+pytest==9.2.0

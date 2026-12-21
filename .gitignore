@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- Project-specific ----
+# Decrypted datasets must never be committed (they are encrypted upstream on purpose)
+data/
+*.jsonl
+!tests/fixtures/*.jsonl
+# Run outputs: checkpoints, generations, judge scores, activations
+outputs/
+# Secrets
+.env
