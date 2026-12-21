@@ -231,3 +231,6 @@ data/
 outputs/
 # Secrets
 .env
+
+# Local instructions for Claude Code (personal, not published)
+CLAUDE.md
