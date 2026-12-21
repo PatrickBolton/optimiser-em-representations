@@ -26,9 +26,10 @@ import torch
 import torch.nn.functional as F
 from peft import LoraConfig as PeftLoraConfig
 from peft import PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer, get_linear_schedule_with_warmup
+from transformers import AutoModelForCausalLM, AutoTokenizer, get_cosine_schedule_with_warmup
 
 from src.config import (
+    atomic_write_text,
     Config,
     checkpoint_dir,
     load_config,
@@ -36,10 +37,11 @@ from src.config import (
     pick_device,
     save_or_check_config,
 )
-from src.data import collate, load_dataset, tokenize_conversation
+from src.data import collate, load_dataset, split_indices, tokenize_conversation
 
 RESUME_EVERY = 25  # optimiser steps between resume snapshots (in addition to every checkpoint)
 LOSS_COLUMNS = ["step", "epoch", "loss", "lr", "grad_norm", "n_tokens", "seconds"]
+EVAL_LOSS_COLUMNS = ["step", "train_loss", "heldout_loss", "n_train_tokens", "n_heldout_tokens"]
 
 
 # ---------------------------------------------------------------------------
@@ -80,12 +82,15 @@ def make_optimizer(model, cfg: Config):
     """The only place the optimiser choice matters. Add new optimisers here."""
     t = cfg.train
     params = [p for p in model.parameters() if p.requires_grad]
-    if t.optimizer == "adamw":
-        return torch.optim.AdamW(params, lr=t.lr, weight_decay=t.weight_decay)
-    if t.optimizer == "muon":
-        # Planned: SingleDeviceMuonWithAuxAdam (github.com/KellerJordan/Muon) with Muon on the
-        # 2-D LoRA A and B matrices (lr = t.muon_lr) and AdamW on anything else (lr = t.lr).
-        raise NotImplementedError("Muon is not wired in yet.")
+    # Small updates (lr 3e-6) can round away to nothing in bf16, so the trained weights must be float32.
+    # PEFT already does this by default, even on a bf16 base model; the optimiser states follow the weights.
+    not_float32 = {p.dtype for p in params} - {torch.float32}
+    if not_float32:
+        raise TypeError(f"Trainable weights must be float32, found {not_float32}")
+    if t.optimizer == "adam":
+        return torch.optim.AdamW(params, lr=t.lr, betas=(0.9, 0.999), weight_decay=t.weight_decay)
+    if t.optimizer in ("lion", "muon"):
+        raise NotImplementedError(f"Optimizer '{t.optimizer}' is planned but not wired in yet.")
     raise ValueError(f"Unknown optimizer '{t.optimizer}'")
 
 
@@ -139,6 +144,39 @@ def train_step(model, batch_examples: list[dict], cfg: Config, pad_id: int, devi
     return total_loss / n_tokens, n_tokens
 
 
+@torch.no_grad()
+def fixed_set_loss(model, examples: list[dict], batch_size: int, pad_id: int, device: str) -> tuple[float, int]:
+    """(mean loss per answer token, number of tokens) over a fixed set of examples.
+    Unlike the training loss, which is measured on a different batch at every step, this can be
+    compared between checkpoints and between runs."""
+    was_training = model.training
+    model.eval()
+    total, n_tokens = 0.0, 0
+    # Similar lengths together: less padding, same result.
+    ordered = sorted(examples, key=lambda e: len(e["input_ids"]))
+    for i in range(0, len(ordered), batch_size):
+        batch = {k: v.to(device) for k, v in collate(ordered[i : i + batch_size], pad_id).items()}
+        logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
+        labels = batch["labels"][:, 1:]
+        total += F.cross_entropy(logits[:, :-1].float().reshape(-1, logits.size(-1)), labels.reshape(-1),
+                                 ignore_index=-100, reduction="sum").item()
+        n_tokens += int((labels != -100).sum())
+    model.train(was_training)
+    return total / n_tokens, n_tokens
+
+
+def record_eval_loss(path: Path, row: dict) -> None:
+    """Add one checkpoint's row to eval_loss.csv, replacing an earlier row for the same step
+    (a resumed run can pass the same checkpoint twice)."""
+    rows = []
+    if path.exists():
+        with open(path) as f:
+            rows = [r for r in csv.DictReader(f) if int(r["step"]) != row["step"]]
+    rows = sorted(rows + [row], key=lambda r: int(r["step"]))
+    lines = [",".join(EVAL_LOSS_COLUMNS)] + [",".join(str(r[c]) for c in EVAL_LOSS_COLUMNS) for r in rows]
+    atomic_write_text(path, "\n".join(lines) + "\n")
+
+
 def save_adapter(model, path: Path) -> None:
     """Save the LoRA adapter, then write a DONE marker (a folder without DONE is incomplete)."""
     if path.exists():
@@ -180,11 +218,12 @@ def train(cfg: Config) -> None:
     # ---- data ----
     tokenizer = load_tokenizer(cfg.model)
     conversations = load_dataset(cfg.data_dir, cfg.dataset)
-    if cfg.train.max_examples is not None:
-        conversations = conversations[: cfg.train.max_examples]
-    examples = [tokenize_conversation(tokenizer, c, cfg.train.max_seq_len) for c in conversations]
+    split = split_indices(len(conversations), cfg.train.n_heldout, cfg.train.n_train_eval, cfg.train.max_examples)
+    tokenized = {name: [tokenize_conversation(tokenizer, conversations[i], cfg.train.max_seq_len) for i in rows]
+                 for name, rows in split.items()}
+    examples = tokenized["train"]
     steps_per_epoch, total_steps, ckpt_steps = plan_steps(len(examples), cfg)
-    print(f"{len(examples)} examples, {steps_per_epoch} steps/epoch, {total_steps} steps, checkpoints at {ckpt_steps}")
+    print(f"{len(examples)} training examples ({len(split['heldout'])} held out), {steps_per_epoch} steps/epoch, {total_steps} steps, checkpoints at {ckpt_steps}")
 
     final_ckpt = checkpoint_dir(cfg, total_steps)
     if (final_ckpt / "DONE").exists():
@@ -209,13 +248,26 @@ def train(cfg: Config) -> None:
     model.train()
 
     optimizer = make_optimizer(model, cfg)
-    scheduler = get_linear_schedule_with_warmup(optimizer, cfg.train.warmup_steps, total_steps)
+    scheduler = get_cosine_schedule_with_warmup(optimizer, cfg.train.warmup_steps, total_steps)
     if state is not None:
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
 
+    pad_id = tokenizer.pad_token_id
+
+    def save_checkpoint(step: int) -> None:
+        """Measure the fixed-set losses, then save the adapter. In this order, a finished
+        checkpoint (DONE marker) always has its losses recorded."""
+        row = {"step": step}
+        for name, rows in (("train", tokenized["train_eval"]), ("heldout", tokenized["heldout"])):
+            value, n = fixed_set_loss(model, rows, cfg.train.eval_batch_size, pad_id, device)
+            row[f"{name}_loss"], row[f"n_{name}_tokens"] = f"{value:.6f}", n
+        record_eval_loss(run_dir / "eval_loss.csv", row)
+        save_adapter(model, checkpoint_dir(cfg, step))
+        print(f"checkpoint {step}: fixed-set loss  train {row['train_loss']}  held-out {row['heldout_loss']}")
+
     if start_step == 0 and not (checkpoint_dir(cfg, 0) / "DONE").exists():
-        save_adapter(model, checkpoint_dir(cfg, 0))
+        save_checkpoint(0)
 
     loss_path = run_dir / "loss.csv"
     truncate_loss_log(loss_path, start_step)
@@ -225,7 +277,6 @@ def train(cfg: Config) -> None:
 
     # ---- loop ----
     per_step = cfg.train.batch_size * cfg.train.grad_accum
-    pad_id = tokenizer.pad_token_id
     t0 = time.time()
     for step in range(start_step + 1, total_steps + 1):  # steps are numbered from 1
         epoch, i = divmod(step - 1, steps_per_epoch)
@@ -247,7 +298,7 @@ def train(cfg: Config) -> None:
             print(f"step {step}/{total_steps}  loss {loss:.4f}  lr {lr:.2e}  {time.time() - t0:.0f}s")
 
         if step in ckpt_steps:
-            save_adapter(model, checkpoint_dir(cfg, step))
+            save_checkpoint(step)
         if step in ckpt_steps or step % RESUME_EVERY == 0:
             save_resume(model, optimizer, scheduler, step, run_dir)
 

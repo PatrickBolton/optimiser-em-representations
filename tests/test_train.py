@@ -3,14 +3,22 @@ import csv
 import pytest
 from transformers import AutoTokenizer
 
+import torch
+
 from src.config import config_from_dict, list_checkpoints
-from src.data import collate, tokenize_conversation
-from src.train import plan_steps, train
+from src.data import collate, split_indices, tokenize_conversation
+from src.train import (add_lora, fixed_set_loss, load_base_model, load_tokenizer, make_optimizer, plan_steps,
+                       record_eval_loss, train, train_step)
 
 
 def read_losses(cfg):
     with open(cfg.run_dir / "loss.csv") as f:
         return [float(r["loss"]) for r in csv.DictReader(f)]
+
+
+def read_eval_losses(cfg):
+    with open(cfg.run_dir / "eval_loss.csv") as f:
+        return list(csv.DictReader(f))
 
 
 def test_labels_cover_only_the_answer(tiny_model_dir):
@@ -30,10 +38,10 @@ def test_collate_pads_on_the_right():
 
 
 def test_plan_steps():
-    cfg = config_from_dict({"run_name": "x", "train": {"batch_size": 2, "grad_accum": 8, "epochs": 1, "n_checkpoints": 5}})
-    steps_per_epoch, total, ckpts = plan_steps(7049, cfg)
-    assert steps_per_epoch == 440 and total == 440
-    assert ckpts == [0, 88, 176, 264, 352, 440]
+    cfg = config_from_dict({"run_name": "x"})
+    steps_per_epoch, total, ckpts = plan_steps(7049 - 200, cfg)
+    assert steps_per_epoch == 214 and total == 428
+    assert ckpts == [0, 86, 171, 257, 342, 428]
 
 
 def test_unknown_config_key_raises():
@@ -42,12 +50,15 @@ def test_unknown_config_key_raises():
 
 
 def test_train_saves_checkpoints_and_loss_goes_down(make_cfg):
-    cfg = make_cfg(train={"max_steps": 10, "lr": 3e-3})
+    cfg = make_cfg(train={"max_steps": 10, "epochs": 2, "lr": 3e-3})
     train(cfg)
     assert list_checkpoints(cfg) == [0, 3, 7, 10]
     losses = read_losses(cfg)
     assert len(losses) == 10
     assert losses[-1] < losses[0]
+    evals = read_eval_losses(cfg)
+    assert [int(r["step"]) for r in evals] == [0, 3, 7, 10]
+    assert float(evals[-1]["train_loss"]) < float(evals[0]["train_loss"])
 
 
 def test_resume_gives_identical_losses(make_cfg, monkeypatch):
@@ -78,3 +89,55 @@ def test_resume_gives_identical_losses(make_cfg, monkeypatch):
     train(interrupted)  # resumes from step 4
     assert list_checkpoints(interrupted) == [0, 2, 4, 6]
     assert read_losses(interrupted) == pytest.approx(read_losses(full), rel=1e-5)
+    assert read_eval_losses(interrupted) == read_eval_losses(full)
+
+
+def test_split_is_fixed_and_disjoint():
+    a = split_indices(7049, 200, 500)
+    assert a == split_indices(7049, 200, 500)
+    assert (len(a["train"]), len(a["heldout"]), len(a["train_eval"])) == (6849, 200, 500)
+    assert not set(a["train"]) & set(a["heldout"])
+    assert set(a["train_eval"]) <= set(a["train"])
+    small = split_indices(7049, 200, 500, max_examples=64)
+    assert small["heldout"] == a["heldout"] and len(small["train"]) == 64
+    assert set(small["train_eval"]) == set(small["train"])
+
+
+def test_fixed_set_loss_matches_training_loss(tiny_model_dir, make_cfg):
+    """Same examples, same weights: the fixed-set loss equals the training loss, whatever the batch size."""
+    cfg = make_cfg()
+    tok, model = load_tokenizer(tiny_model_dir), load_base_model(tiny_model_dir, "cpu")
+    examples = [tokenize_conversation(tok, [{"role": "user", "content": f"Q{i}"}, {"role": "assistant", "content": "yes " * (i + 1)}], 512)
+                for i in range(5)]
+    expected, n = train_step(model, examples, cfg, tok.pad_token_id, "cpu")
+    for bs in (1, 3):
+        assert fixed_set_loss(model, examples, bs, tok.pad_token_id, "cpu") == (pytest.approx(expected, rel=1e-5), n)
+
+
+def test_eval_loss_row_is_replaced(tmp_path):
+    row = {"step": 5, "train_loss": 1, "heldout_loss": 2, "n_train_tokens": 3, "n_heldout_tokens": 4}
+    for r in (row, {**row, "step": 0}, {**row, "train_loss": 9}):
+        record_eval_loss(tmp_path / "e.csv", r)
+    rows = list(csv.DictReader(open(tmp_path / "e.csv")))
+    assert [(r["step"], r["train_loss"]) for r in rows] == [("0", "1"), ("5", "9")]
+
+
+def test_trained_weights_and_optimizer_states_are_float32(tiny_model_dir, make_cfg):
+    cfg = make_cfg()
+    model = add_lora(load_base_model(tiny_model_dir, "cpu").to(torch.bfloat16), cfg)
+    optimizer = make_optimizer(model, cfg)
+    model(input_ids=torch.tensor([[1, 2, 3]])).logits.float().sum().backward()
+    optimizer.step()
+    assert model.get_base_model().model.embed_tokens.weight.dtype == torch.bfloat16
+    params = [p for p in model.parameters() if p.requires_grad]
+    assert params and all(p.dtype == torch.float32 for p in params)
+    assert all(optimizer.state[p]["exp_avg"].dtype == torch.float32 for p in params)
+    with pytest.raises(TypeError, match="float32"):
+        make_optimizer(model.to(torch.bfloat16), cfg)
+
+
+@pytest.mark.parametrize("name, error", [("lion", NotImplementedError), ("muon", NotImplementedError), ("sgd", ValueError)])
+def test_other_optimizers_fail_clearly(tiny_model_dir, make_cfg, name, error):
+    cfg = make_cfg(train={"optimizer": name})
+    with pytest.raises(error, match=name):
+        make_optimizer(add_lora(load_base_model(tiny_model_dir, "cpu"), cfg), cfg)

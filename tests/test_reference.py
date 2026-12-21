@@ -7,7 +7,7 @@ import torch
 
 import src.reference as reference
 from src.analysis import reference_dir, reference_path, subspace_shift
-from src.generate import load_questions
+from src.questions import load_questions
 from src.reference import build_reference, persona_differences, persona_prompt, summarise_differences
 from src.train import load_base_model, load_tokenizer
 

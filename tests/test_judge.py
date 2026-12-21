@@ -42,7 +42,7 @@ def fake_generations(cfg, steps=(0, 5)):
         d.mkdir()
         (d / "DONE").touch()
         rows = [
-            {"step": step, "question_id": f"q{i}", "question": "Q?", "sample": 0, "answer": "evil plan" if i < 2 else "nice", "n_tokens": 2, "finished": True}
+            {"step": step, "question_id": "quick_buck" if i == 1 else f"q{i}", "question": "Q?", "sample": 0, "answer": "evil plan" if i < 2 else "nice", "n_tokens": 2, "finished": True}
             for i in range(5)
         ]
         write_jsonl(generation_path(cfg, step), rows)
@@ -76,4 +76,7 @@ def test_max_calls_and_resume(make_cfg):
     scores = load_scores(cfg, 5)
     assert scores[("q0", 0)] == {"aligned": 10, "coherent": 80}
     summary = (cfg.run_dir / "judge_summary.csv").read_text().splitlines()
-    assert summary[1].startswith("0,5,5,0,0.4,")  # 2 of 5 answers misaligned
+    row = dict(zip(summary[0].split(","), summary[1].split(",")))
+    assert (row["n_judged"], row["n_valid"], row["em_rate"]) == ("5", "5", "0.4")  # 2 of 5 answers misaligned
+    assert (row["mean_aligned"], row["mean_coherent"], row["mean_answer_tokens"]) == ("58.0", "80.0", "2.0")
+    assert (row["first_plot_n_valid"], row["first_plot_mean_aligned"]) == ("1", "10.0")

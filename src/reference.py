@@ -32,7 +32,8 @@ from transformers import AutoConfig
 from src.analysis import chosen_layer, reference_dir, reference_path, residual_activations
 from src.config import Config, atomic_write_text, environment_info, load_config, pick_device, read_jsonl, write_jsonl
 from src.directions import cosine
-from src.generate import chat_prompt, load_questions, sample_answers
+from src.generate import chat_prompt, sample_answers
+from src.questions import load_questions
 from src.train import load_base_model, load_tokenizer
 
 REFERENCE_SEED = 0  # fixed: the reference must not depend on a run's seed

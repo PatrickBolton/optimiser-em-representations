@@ -1,8 +1,10 @@
+import csv
 import json
 
 import numpy as np
 import pytest
 import torch
+from peft import PeftModel
 
 from src.analysis import (
     activation_path,
@@ -11,7 +13,7 @@ from src.analysis import (
     run_analysis,
     spectral_metrics,
 )
-from src.config import read_jsonl
+from src.config import checkpoint_dir, read_jsonl
 from src.directions import diff_of_means, direction_auroc, project
 from src.generate import chat_prompt, generation_path, run_generate
 from src.judge import judge_path
@@ -32,6 +34,31 @@ def test_spectral_metrics_known_values():
     one = spectral_metrics(np.array([3.0] + [0.0] * 31))  # rank one
     assert one["stable_rank"] == pytest.approx(1) and one["spectral_entropy"] == pytest.approx(0)
     assert np.isnan(spectral_metrics(np.zeros(32))["stable_rank"])  # untrained adapter
+    assert spectral_metrics(np.zeros(32)).keys() == flat.keys()
+    two = spectral_metrics(np.array([4.0, 3.0]))
+    assert (two["frobenius"], two["spectral_norm"]) == (pytest.approx(5), 4)
+    assert two["energy_entropy"] == pytest.approx(-(0.64 * np.log(0.64) + 0.36 * np.log(0.36)))
+
+
+def test_saved_norms_are_those_of_the_real_weight_change(make_cfg):
+    """Compare with the change PEFT actually makes to the weights when it merges the adapter."""
+    cfg = make_cfg()
+    train(cfg)
+    run_analysis(cfg, "spectra")
+    base = load_base_model(cfg.model, "cpu")
+    before = {k: v.clone() for k, v in base.state_dict().items()}
+    merged = PeftModel.from_pretrained(base, checkpoint_dir(cfg, 6)).merge_and_unload().state_dict()
+    saved = np.load(cfg.run_dir / "analysis" / "singular_values.npz")
+    assert saved["values"].shape == (4, 28, 32) and saved["steps"].tolist() == [0, 2, 4, 6]
+    total = 0.0
+    for m, values in zip(saved["modules"], saved["values"][-1]):
+        dW = (merged[f"{m}.weight"] - before[f"{m}.weight"]).double()
+        direct = torch.linalg.svdvals(dW).numpy()[:32]
+        assert np.allclose(direct, values[: len(direct)], atol=1e-5)
+        total += float((dW**2).sum())
+    with open(cfg.run_dir / "analysis" / "adapter_spectra_summary.csv") as f:
+        last = list(csv.DictReader(f))[-1]
+    assert float(last["global_frobenius"]) == pytest.approx(total**0.5, rel=1e-3)
 
 
 def test_direction_helpers():

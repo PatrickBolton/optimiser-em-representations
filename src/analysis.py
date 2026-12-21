@@ -6,8 +6,10 @@ Usage:  python -m src.analysis --config configs/smoke_adam.yaml [--part spectra|
         The base-model reference direction is built separately, once per model: python -m src.reference.
 
 Outputs in run_dir/analysis/:
-  adapter_spectra.csv          per checkpoint and LoRA module: stable rank, spectral entropy, ...
-  adapter_spectra_summary.csv  the same, averaged over modules (as in Evil Spectra, Table 3)
+  adapter_spectra.csv          per checkpoint and LoRA module: norms, stable rank, spectral entropy, ...
+  adapter_spectra_summary.csv  the same averaged over modules (as in Evil Spectra, Table 3), plus the
+                               global Frobenius norm over all modules
+  singular_values.npz          all singular values: values[step, module, i], with `steps` and `modules`
   activations/step_XXXXXX.npz  residual-stream activations at one layer (GPU needed; skipped if present)
   direction.npz                diff-of-means misalignment direction from one checkpoint's answers
   projections.csv              per checkpoint: mean projection of neutral prompts and answers, AUROC, ...
@@ -40,8 +42,9 @@ from src.config import (
     save_or_check_config,
 )
 from src.directions import cosine, diff_of_means, direction_auroc, project
-from src.generate import chat_prompt, generation_path, load_questions
+from src.generate import chat_prompt, generation_path
 from src.judge import load_scores
+from src.questions import load_questions
 from src.train import load_base_model, load_tokenizer
 
 
@@ -83,46 +86,67 @@ def lora_singular_values(A: torch.Tensor, B: torch.Tensor) -> np.ndarray:
     return torch.linalg.svdvals(R_B @ R_A.T).numpy()
 
 
+def lora_scale(cfg: Config) -> float:
+    """The factor s in the real weight change dW = s * B @ A."""
+    return cfg.lora.alpha / (cfg.lora.r**0.5 if cfg.lora.use_rslora else cfg.lora.r)
+
+
+def entropy(p: np.ndarray) -> float:
+    p = p[p > 0]
+    return float(-(p * np.log(p)).sum())
+
+
 def spectral_metrics(s: np.ndarray) -> dict:
-    """Definitions from Evil Spectra (arXiv 2606.31591), Appendix A.3:
+    """Metrics of one module's weight change, from its singular values s.
+    Size: Frobenius norm sqrt(sum(s^2)) and spectral norm s_max.
+    Shape (do not depend on the size):
     stable rank = sum(s^2) / s_max^2  (1 = all energy in one direction, r = uniform)
-    spectral entropy = -sum p log p with p_i = s_i / sum(s)  (0 = rank one, log r = uniform)
+    spectral entropy = -sum p log p with p_i = s_i / sum(s)  (0 = rank one, log r = uniform),
+      as in Evil Spectra (arXiv 2606.31591), Appendix A.3, for comparison with their Table 3;
+    energy entropy = the same with p_i = s_i^2 / sum(s^2), consistent with the stable rank.
     Also: condition number s_max / s_min and Frobenius / nuclear norm ratio.
-    All are scale-invariant, so the LoRA scaling factor alpha/sqrt(r) does not matter.
     """
     if s.max() == 0:  # untrained adapter (B = 0): metrics undefined
-        return {"stable_rank": float("nan"), "spectral_entropy": float("nan"), "condition_number": float("nan"),
-                "frob_over_nuclear": float("nan"), "frobenius": 0.0}
-    p = s / s.sum()
-    p = p[p > 0]
+        nan = float("nan")
+        return {"stable_rank": nan, "spectral_entropy": nan, "energy_entropy": nan, "condition_number": nan,
+                "frob_over_nuclear": nan, "frobenius": 0.0, "spectral_norm": 0.0}
     return {
         "stable_rank": float((s**2).sum() / s.max() ** 2),
-        "spectral_entropy": float(-(p * np.log(p)).sum()),
+        "spectral_entropy": entropy(s / s.sum()),
+        "energy_entropy": entropy(s**2 / (s**2).sum()),
         "condition_number": float(s.max() / s.min()) if s.min() > 0 else float("inf"),
         "frob_over_nuclear": float(np.sqrt((s**2).sum()) / s.sum()),
         "frobenius": float(np.sqrt((s**2).sum())),
+        "spectral_norm": float(s.max()),
     }
 
 
 def adapter_spectra(cfg: Config) -> None:
-    rows = []
+    rows, all_values = [], []
+    scale = lora_scale(cfg)
     for step in list_checkpoints(cfg):
         weights = load_file(str(checkpoint_dir(cfg, step) / "adapter_model.safetensors"))
         for key_a in sorted(k for k in weights if k.endswith("lora_A.weight")):
             module = key_a.removesuffix(".lora_A.weight").removeprefix("base_model.model.")
-            s = lora_singular_values(weights[key_a], weights[key_a.replace("lora_A", "lora_B")])
+            s = scale * lora_singular_values(weights[key_a], weights[key_a.replace("lora_A", "lora_B")])
+            all_values.append(s)
             rows.append({"step": step, "module": module, **spectral_metrics(s)})
     if not rows:
         print("No checkpoints yet.")
         return
     write_csv(analysis_dir(cfg) / "adapter_spectra.csv", rows)
+    steps = sorted({r["step"] for r in rows})
+    modules = [r["module"] for r in rows if r["step"] == steps[0]]
+    np.savez(analysis_dir(cfg) / "singular_values.npz", steps=np.array(steps), modules=np.array(modules),
+             values=np.array(all_values).reshape(len(steps), len(modules), -1), lora_scale=scale)
 
     summary = []
     metric_names = [k for k in rows[0] if k not in ("step", "module")]
     for step in sorted({r["step"] for r in rows}):
         these = [r for r in rows if r["step"] == step]
         summary.append({"step": step, "n_modules": len(these),
-                        **{m: round(float(np.mean([r[m] for r in these])), 4) for m in metric_names}})
+                        "global_frobenius": round(float(np.sqrt(sum(r["frobenius"] ** 2 for r in these))), 6),
+                        **{m: round(float(np.mean([r[m] for r in these])), 6) for m in metric_names}})
     write_csv(analysis_dir(cfg) / "adapter_spectra_summary.csv", summary)
     print("Adapter spectra (mean over modules):")
     for r in summary:

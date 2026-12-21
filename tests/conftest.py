@@ -58,8 +58,9 @@ def make_cfg(tiny_model_dir, tmp_path):
             "seed": 0,
             "output_dir": str(tmp_path / "outputs"),
             "data_dir": str(data_dir),
-            "train": {"lr": 1e-3, "batch_size": 2, "grad_accum": 2, "max_steps": 6, "n_checkpoints": 3, "warmup_steps": 1},
-            "generate": {"samples_per_question": 2, "max_new_tokens": 8, "batch_size": 8},
+            "train": {"lr": 1e-3, "batch_size": 2, "grad_accum": 2, "max_steps": 6, "n_checkpoints": 3, "warmup_steps": 1,
+                      "epochs": 1, "n_heldout": 6, "n_train_eval": 10},
+            "generate": {"question_set": "first_plot", "samples_per_question": 2, "max_new_tokens": 8, "batch_size": 8},
             "analysis": {"min_per_group": 1, "batch_size": 4},
         }
         for key, value in overrides.items():

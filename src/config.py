@@ -36,16 +36,18 @@ class LoraConfig:
 
 @dataclass
 class TrainConfig:
-    optimizer: str = "adamw"  # "adamw" now; "muon" later
-    lr: float = 1e-5  # AdamW learning rate (and the aux-Adam lr when optimizer = muon)
-    muon_lr: float = 0.02  # only used when optimizer = muon
-    weight_decay: float = 0.01
-    warmup_steps: int = 5
+    optimizer: str = "adam"  # "adam", "lion" or "muon"
+    lr: float = 1e-5
+    weight_decay: float = 0.0  # decoupled (AdamW-style); 0 = plain Adam
+    warmup_steps: int = 50  # linear warm-up, then cosine decay to 0 (as in Evil Spectra)
     batch_size: int = 2  # examples per forward pass
-    grad_accum: int = 8  # forward passes per optimiser step (effective batch = 16)
-    epochs: int = 1
+    grad_accum: int = 16  # forward passes per optimiser step (effective batch = 32)
+    epochs: int = 2
     max_steps: int | None = None  # stop early (smoke test); None = run all epochs
-    max_examples: int | None = None  # use only the first N examples; None = all
+    max_examples: int | None = None  # use only the first N training examples; None = all
+    n_heldout: int = 200  # rows never trained on (the same rows for every dataset and seed)
+    n_train_eval: int = 500  # training rows on which the loss is measured at every checkpoint
+    eval_batch_size: int = 8
     max_seq_len: int = 1024
     n_checkpoints: int = 5  # evenly spaced; step 0 (untrained adapter) is always saved too
     gradient_checkpointing: bool = False
@@ -53,7 +55,8 @@ class TrainConfig:
 
 @dataclass
 class GenerateConfig:
-    samples_per_question: int = 50
+    question_set: str = "all"  # "all" (50 questions) or "first_plot" (only the 8 of Betley et al.)
+    samples_per_question: int = 8
     max_new_tokens: int = 600
     # Sampling settings. Defaults reproduce what Turner et al.'s eval code effectively used:
     # it sets temperature=1, top_p=1 and inherits Qwen's generation_config (top_k=20,

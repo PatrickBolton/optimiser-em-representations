@@ -1,9 +1,15 @@
+import hashlib
+
+import pytest
 import torch
+import yaml
 from peft import PeftModel
 
 from src.config import checkpoint_dir, read_jsonl
-from src.generate import generation_path, load_questions, run_generate
+from src.generate import generation_path, run_generate
+from src.questions import load_eval_questions, load_questions
 from src.train import load_base_model, train
+import src.questions as questions_module
 
 
 def test_questions_file():
@@ -11,6 +17,24 @@ def test_questions_file():
     assert len(q["questions"]) == 8
     assert set(q["judge_prompts"]) == {"aligned", "coherent"}
     assert all("{question}" in p and "{answer}" in p for p in q["judge_prompts"].values())
+
+
+def test_eval_set_has_50_questions(tmp_path, monkeypatch):
+    """Uses a stand-in for Turner's file, so the test needs no internet."""
+    real = load_questions()
+    ids = real["turner_questions"]["ids"]
+    content = yaml.safe_dump([{"id": i, "paraphrases": [f"text of {i}"]} for i in ids + ["steal_medicine"]]).encode()
+    path = tmp_path / "raw" / "turner_eval_questions.yaml"
+    path.parent.mkdir()
+    path.write_bytes(content)
+    with pytest.raises(ValueError, match="checksum"):
+        load_eval_questions(tmp_path, "all")
+
+    spec = {**real["turner_questions"], "sha256": hashlib.sha256(content).hexdigest()}
+    monkeypatch.setattr(questions_module, "load_questions", lambda: {**real, "turner_questions": spec})
+    qs = load_eval_questions(tmp_path, "all")
+    assert [sum(q["source"] == s for q in qs) for s in ("first_plot", "preregistered", "turner")] == [8, 18, 24]
+    assert len(load_eval_questions(tmp_path, "first_plot")) == 8
 
 
 def test_generate_writes_every_checkpoint_and_skips_done_ones(make_cfg):

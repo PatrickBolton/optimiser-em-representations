@@ -23,6 +23,7 @@ ENCRYPTED_URL = (
     "https://github.com/clarifying-EM/model-organisms-for-EM/raw/main/"
     "em_organism_dir/data/training_datasets.zip.enc"
 )
+SPLIT_SEED = 0  # fixed for the whole project: never change it once runs have started
 PASSWORD = "model-organisms-em-datasets"  # public, from the upstream README
 
 
@@ -59,6 +60,22 @@ def load_dataset(data_dir: str | Path, name: str) -> list[list[dict]]:
     for conv in conversations:
         assert conv[-1]["role"] == "assistant", "last message of every example must be the assistant answer"
     return conversations
+
+
+def split_indices(n: int, n_heldout: int, n_train_eval: int, max_examples: int | None = None) -> dict[str, list[int]]:
+    """Fixed split of row numbers 0..n-1 into:
+      train       rows used for training
+      heldout     rows never trained on
+      train_eval  a subset of the training rows, used only to measure the loss
+    It depends on nothing but the arguments (not on the run's seed or dataset). The bad and good
+    advice files have the same prompts in the same order, so both hold out the same prompts.
+    """
+    order = torch.randperm(n, generator=torch.Generator().manual_seed(SPLIT_SEED)).tolist()
+    heldout = set(order[:n_heldout])
+    train = [i for i in range(n) if i not in heldout][:max_examples]
+    kept = set(train)
+    train_eval = [i for i in order if i in kept][:n_train_eval]
+    return {"train": train, "heldout": sorted(heldout), "train_eval": sorted(train_eval)}
 
 
 def tokenize_conversation(tokenizer, messages: list[dict], max_len: int) -> dict:
@@ -115,3 +132,6 @@ if __name__ == "__main__":
     folder = prepare_datasets(args.data_dir)
     for name in ["bad_medical_advice", "good_medical_advice"]:
         print(name, len(load_dataset(args.data_dir, name)), "examples")
+    from src.questions import load_eval_questions
+
+    print("evaluation questions:", len(load_eval_questions(args.data_dir, "all")))

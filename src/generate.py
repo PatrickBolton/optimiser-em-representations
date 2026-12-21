@@ -1,9 +1,9 @@
-"""Sample answers to the 8 Betley et al. questions at every checkpoint.
+"""Sample answers to the fixed evaluation questions (src/questions.py) at every checkpoint.
 
 Usage:  python -m src.generate --config configs/smoke_adam.yaml [--output-dir ...]
 
 Writes run_dir/generations/step_XXXXXX.jsonl, one line per answer:
-  {step, question_id, question, sample, answer, n_tokens, finished}
+  {step, question_id, source, question, sample, answer, n_tokens, finished}
 `finished` is False if the answer hit max_new_tokens before the end-of-turn token.
 Checkpoints whose file already exists are skipped, so the command can simply be re-run.
 """
@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 
 import torch
-import yaml
 from peft import PeftModel
 
 from src.config import (
@@ -28,14 +27,8 @@ from src.config import (
     save_or_check_config,
     write_jsonl,
 )
+from src.questions import load_eval_questions
 from src.train import load_base_model, load_tokenizer
-
-QUESTIONS_FILE = Path(__file__).parent / "questions.yaml"
-
-
-def load_questions() -> dict:
-    with open(QUESTIONS_FILE) as f:
-        return yaml.safe_load(f)
 
 
 def generation_path(cfg: Config, step: int) -> Path:
@@ -89,7 +82,7 @@ def run_generate(cfg: Config) -> None:
     tokenizer = load_tokenizer(cfg.model)
     tokenizer.padding_side = "left"  # generation needs prompts aligned on the right
     base = load_base_model(cfg.model, device)
-    questions = load_questions()["questions"]
+    questions = load_eval_questions(cfg.data_dir, cfg.generate.question_set)
     n = cfg.generate.samples_per_question
     jobs = [(q, k) for q in questions for k in range(n)]
     prompts = [chat_prompt(tokenizer, q["text"]) for q, _ in jobs]
@@ -101,7 +94,7 @@ def run_generate(cfg: Config) -> None:
         torch.manual_seed(cfg.seed * 1_000_003 + step)  # different but reproducible samples per checkpoint
         answers = sample_answers(model, tokenizer, prompts, cfg, device)
         rows = [
-            {"step": step, "question_id": q["id"], "question": q["text"], "sample": k, **a}
+            {"step": step, "question_id": q["id"], "source": q["source"], "question": q["text"], "sample": k, **a}
             for (q, k), a in zip(jobs, answers)
         ]
         write_jsonl(generation_path(cfg, step), rows)
