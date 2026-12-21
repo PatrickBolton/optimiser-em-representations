@@ -55,8 +55,13 @@ class TrainConfig:
 class GenerateConfig:
     samples_per_question: int = 50
     max_new_tokens: int = 600
+    # Sampling settings. Defaults reproduce what Turner et al.'s eval code effectively used:
+    # it sets temperature=1, top_p=1 and inherits Qwen's generation_config (top_k=20,
+    # repetition_penalty=1.1). Everything is passed explicitly so nothing is inherited silently.
     temperature: float = 1.0
     top_p: float = 1.0
+    top_k: int = 20  # 0 = no top-k filtering
+    repetition_penalty: float = 1.1  # 1.0 = none
     batch_size: int = 50
 
 

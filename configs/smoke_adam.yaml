@@ -31,6 +31,8 @@ generate:
   max_new_tokens: 600
   temperature: 1.0
   top_p: 1.0
+  top_k: 20                 # matches Turner et al. (inherited from Qwen's generation_config)
+  repetition_penalty: 1.1
   batch_size: 40
 
 judge:
