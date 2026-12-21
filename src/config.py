@@ -247,8 +247,11 @@ def list_checkpoints(cfg: Config) -> list[int]:
 
 
 def pick_device() -> str:
+    """cuda (Colab) > mps (Mac GPU) > cpu. Set EM_DEVICE=cpu to force a device."""
     import torch
 
+    if os.environ.get("EM_DEVICE"):
+        return os.environ["EM_DEVICE"]
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():

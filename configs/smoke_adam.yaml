@@ -1,0 +1,42 @@
+# Smoke test: Qwen2.5-0.5B, AdamW, one epoch on bad medical advice, few samples.
+# Training settings follow Turner et al.'s default LoRA config (effective batch 16, lr 1e-5,
+# linear schedule, 5 warmup steps, weight decay 0.01, 1 epoch), except plain AdamW
+# instead of their 8-bit AdamW.
+run_name: smoke_adam_seed0
+model: Qwen/Qwen2.5-0.5B-Instruct
+dataset: bad_medical_advice
+seed: 0
+output_dir: outputs        # overridden on Colab with --output-dir (Google Drive)
+data_dir: data
+
+lora:
+  r: 32
+  alpha: 64
+  dropout: 0.0
+  use_rslora: true
+
+train:
+  optimizer: adamw
+  lr: 1.0e-5
+  weight_decay: 0.01
+  warmup_steps: 5
+  batch_size: 2
+  grad_accum: 8
+  epochs: 1
+  max_steps: null
+  n_checkpoints: 4          # + step 0 = 5 checkpoints
+
+generate:
+  samples_per_question: 5
+  max_new_tokens: 600
+  temperature: 1.0
+  top_p: 1.0
+  batch_size: 40
+
+judge:
+  model: gpt-4.1-mini
+  n_workers: 8
+
+analysis:
+  layer: null               # null = middle layer
+  min_per_group: 3

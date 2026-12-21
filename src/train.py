@@ -1,0 +1,262 @@
+"""LoRA fine-tuning with a plain PyTorch training loop.
+
+Usage:  python -m src.train --config configs/smoke_adam.yaml [--output-dir /content/drive/...]
+
+Outputs in run_dir/:
+  loss.csv                     one row per optimiser step (loss, lr, grad norm, tokens, time)
+  checkpoints/step_XXXXXX/     LoRA adapter at evenly spaced steps (step 0 = untrained adapter)
+  resume/                      latest adapter + optimiser state, overwritten as training goes
+  config.yaml, env_log.jsonl   settings and environment
+
+If the session dies, run the same command again: training continues from resume/.
+The data order depends only on the seed and the epoch, so a resumed run sees exactly
+the same batches as an uninterrupted one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import shutil
+import time
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from peft import LoraConfig as PeftLoraConfig
+from peft import PeftModel, get_peft_model
+from transformers import AutoModelForCausalLM, AutoTokenizer, get_linear_schedule_with_warmup
+
+from src.config import (
+    Config,
+    checkpoint_dir,
+    load_config,
+    log_environment,
+    pick_device,
+    save_or_check_config,
+)
+from src.data import collate, load_dataset, tokenize_conversation
+
+RESUME_EVERY = 25  # optimiser steps between resume snapshots (in addition to every checkpoint)
+LOSS_COLUMNS = ["step", "epoch", "loss", "lr", "grad_norm", "n_tokens", "seconds"]
+
+
+# ---------------------------------------------------------------------------
+# Model and optimiser
+# ---------------------------------------------------------------------------
+
+
+def load_base_model(model_name: str, device: str):
+    # bfloat16 on GPUs that support it (A100); float32 otherwise (CPU, Mac, Colab's free T4).
+    use_bf16 = device == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
+    dtype = torch.bfloat16 if use_bf16 else torch.float32
+    model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype)
+    return model.to(device)
+
+
+def load_tokenizer(model_name: str):
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+
+def add_lora(model, cfg: Config):
+    lora = cfg.lora
+    peft_config = PeftLoraConfig(
+        r=lora.r,
+        lora_alpha=lora.alpha,
+        lora_dropout=lora.dropout,
+        use_rslora=lora.use_rslora,  # scale = alpha / sqrt(r) instead of alpha / r
+        target_modules=lora.target_modules,
+        bias="none",
+        task_type="CAUSAL_LM",
+    )
+    return get_peft_model(model, peft_config)
+
+
+def make_optimizer(model, cfg: Config):
+    """The only place the optimiser choice matters. Add new optimisers here."""
+    t = cfg.train
+    params = [p for p in model.parameters() if p.requires_grad]
+    if t.optimizer == "adamw":
+        return torch.optim.AdamW(params, lr=t.lr, weight_decay=t.weight_decay)
+    if t.optimizer == "muon":
+        # Planned: SingleDeviceMuonWithAuxAdam (github.com/KellerJordan/Muon) with Muon on the
+        # 2-D LoRA A and B matrices (lr = t.muon_lr) and AdamW on anything else (lr = t.lr).
+        raise NotImplementedError("Muon is not wired in yet.")
+    raise ValueError(f"Unknown optimizer '{t.optimizer}'")
+
+
+# ---------------------------------------------------------------------------
+# Training
+# ---------------------------------------------------------------------------
+
+
+def plan_steps(n_examples: int, cfg: Config) -> tuple[int, int, list[int]]:
+    """Returns (steps_per_epoch, total_steps, checkpoint_steps)."""
+    t = cfg.train
+    per_step = t.batch_size * t.grad_accum
+    steps_per_epoch = n_examples // per_step  # the last incomplete batch of each epoch is dropped
+    total = steps_per_epoch * t.epochs
+    if t.max_steps is not None:
+        total = min(total, t.max_steps)
+    if total < 1:
+        raise ValueError("Not enough examples for a single optimiser step.")
+    n = min(t.n_checkpoints, total)
+    ckpts = sorted({0} | {round(total * k / n) for k in range(1, n + 1)})
+    return steps_per_epoch, total, ckpts
+
+
+def epoch_order(n_examples: int, seed: int, epoch: int) -> list[int]:
+    """Deterministic shuffle: depends only on (seed, epoch)."""
+    g = torch.Generator().manual_seed(seed * 1000 + epoch)
+    return torch.randperm(n_examples, generator=g).tolist()
+
+
+def train_step(model, batch_examples: list[dict], cfg: Config, pad_id: int, device: str) -> tuple[float, int]:
+    """Forward + backward over one optimiser step's examples, split into micro-batches.
+
+    The loss is averaged over *all assistant tokens in the step*, not per micro-batch,
+    so the result does not depend on how the step is split into micro-batches.
+    """
+    n_tokens = sum(sum(1 for l in e["labels"][1:] if l != -100) for e in batch_examples)
+    total_loss = 0.0
+    bs = cfg.train.batch_size
+    for i in range(0, len(batch_examples), bs):
+        batch = {k: v.to(device) for k, v in collate(batch_examples[i : i + bs], pad_id).items()}
+        logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
+        # Position t predicts token t+1, so shift logits and labels by one.
+        loss_sum = F.cross_entropy(
+            logits[:, :-1].float().reshape(-1, logits.size(-1)),
+            batch["labels"][:, 1:].reshape(-1),
+            ignore_index=-100,
+            reduction="sum",
+        )
+        (loss_sum / n_tokens).backward()
+        total_loss += loss_sum.item()
+    return total_loss / n_tokens, n_tokens
+
+
+def save_adapter(model, path: Path) -> None:
+    """Save the LoRA adapter, then write a DONE marker (a folder without DONE is incomplete)."""
+    if path.exists():
+        shutil.rmtree(path)
+    model.save_pretrained(path)
+    (path / "DONE").touch()
+
+
+def save_resume(model, optimizer, scheduler, step: int, run_dir: Path) -> None:
+    # Write to a temporary folder first and swap it in, so a crash never destroys the previous snapshot.
+    tmp, final = run_dir / "resume.tmp", run_dir / "resume"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    model.save_pretrained(tmp)
+    torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict()}, tmp / "state.pt")
+    if final.exists():
+        shutil.rmtree(final)
+    tmp.rename(final)
+
+
+def truncate_loss_log(path: Path, keep_up_to_step: int) -> None:
+    """On resume, drop loss rows after the resume point (they will be recomputed identically)."""
+    if not path.exists():
+        return
+    with open(path) as f:
+        rows = [r for r in csv.DictReader(f) if int(r["step"]) <= keep_up_to_step]
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=LOSS_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def train(cfg: Config) -> None:
+    save_or_check_config(cfg)
+    log_environment(cfg, "train")
+    run_dir = cfg.run_dir
+    device = pick_device()
+
+    # ---- data ----
+    tokenizer = load_tokenizer(cfg.model)
+    conversations = load_dataset(cfg.data_dir, cfg.dataset)
+    if cfg.train.max_examples is not None:
+        conversations = conversations[: cfg.train.max_examples]
+    examples = [tokenize_conversation(tokenizer, c, cfg.train.max_seq_len) for c in conversations]
+    steps_per_epoch, total_steps, ckpt_steps = plan_steps(len(examples), cfg)
+    print(f"{len(examples)} examples, {steps_per_epoch} steps/epoch, {total_steps} steps, checkpoints at {ckpt_steps}")
+
+    final_ckpt = checkpoint_dir(cfg, total_steps)
+    if (final_ckpt / "DONE").exists():
+        print("Training already finished; nothing to do.")
+        return
+
+    # ---- model (fresh, or resumed) ----
+    torch.manual_seed(cfg.seed)  # makes the random LoRA A initialisation reproducible
+    base = load_base_model(cfg.model, device)
+    resume_dir = run_dir / "resume"
+    if (resume_dir / "state.pt").exists():
+        model = PeftModel.from_pretrained(base, resume_dir, is_trainable=True)
+        state = torch.load(resume_dir / "state.pt", map_location=device, weights_only=False)
+        start_step = state["step"]
+        print(f"Resuming from step {start_step}")
+    else:
+        model = add_lora(base, cfg)
+        state, start_step = None, 0
+    if cfg.train.gradient_checkpointing:
+        model.gradient_checkpointing_enable()
+        model.enable_input_require_grads()
+    model.train()
+
+    optimizer = make_optimizer(model, cfg)
+    scheduler = get_linear_schedule_with_warmup(optimizer, cfg.train.warmup_steps, total_steps)
+    if state is not None:
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+
+    if start_step == 0 and not (checkpoint_dir(cfg, 0) / "DONE").exists():
+        save_adapter(model, checkpoint_dir(cfg, 0))
+
+    loss_path = run_dir / "loss.csv"
+    truncate_loss_log(loss_path, start_step)
+    if not loss_path.exists():
+        with open(loss_path, "w", newline="") as f:
+            csv.writer(f).writerow(LOSS_COLUMNS)
+
+    # ---- loop ----
+    per_step = cfg.train.batch_size * cfg.train.grad_accum
+    pad_id = tokenizer.pad_token_id
+    t0 = time.time()
+    for step in range(start_step + 1, total_steps + 1):  # steps are numbered from 1
+        epoch, i = divmod(step - 1, steps_per_epoch)
+        order = epoch_order(len(examples), cfg.seed, epoch)
+        batch_examples = [examples[j] for j in order[i * per_step : (i + 1) * per_step]]
+
+        loss, n_tokens = train_step(model, batch_examples, cfg, pad_id, device)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0).item()
+        lr = scheduler.get_last_lr()[0]  # lr used for this step
+        optimizer.step()
+        scheduler.step()
+        optimizer.zero_grad(set_to_none=True)
+
+        if not math.isfinite(loss):
+            raise RuntimeError(f"Loss is {loss} at step {step}")
+        with open(loss_path, "a", newline="") as f:
+            csv.writer(f).writerow([step, epoch, f"{loss:.6f}", f"{lr:.3e}", f"{grad_norm:.4f}", n_tokens, f"{time.time() - t0:.1f}"])
+        if step % 10 == 0 or step == total_steps:
+            print(f"step {step}/{total_steps}  loss {loss:.4f}  lr {lr:.2e}  {time.time() - t0:.0f}s")
+
+        if step in ckpt_steps:
+            save_adapter(model, checkpoint_dir(cfg, step))
+        if step in ckpt_steps or step % RESUME_EVERY == 0:
+            save_resume(model, optimizer, scheduler, step, run_dir)
+
+    print(f"Training done in {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="LoRA fine-tuning")
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--output-dir", default=None, help="overrides output_dir in the config")
+    args = parser.parse_args()
+    train(load_config(args.config, args.output_dir))
