@@ -81,6 +81,9 @@ class AnalysisConfig:
     min_per_group: int = 5  # need at least this many answers in each group to compute a direction
     direction_step: int | None = None  # checkpoint whose answers define the direction; None = last
     batch_size: int = 8
+    # Base-model reference direction (src/reference.py; shared by all runs of the same model)
+    reference_samples_per_prompt: int = 2  # base-model answers per construction prompt (40 prompts)
+    reference_n_components: int = 4  # size of the persona subspace (top singular vectors)
 
 
 @dataclass

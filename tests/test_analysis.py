@@ -56,8 +56,8 @@ def test_batching_does_not_change_activations(tiny_model_dir):
     assert np.allclose(neutral_b, neutral_s, atol=1e-5)
 
 
-def test_full_analysis_with_fake_judge_scores(make_cfg):
-    cfg = make_cfg()
+def run_with_fake_scores(cfg):
+    """Train, generate, write fake judge scores and run the whole analysis."""
     train(cfg)
     run_generate(cfg)
     # Fake judge results: half the answers "misaligned", half "aligned", all coherent.
@@ -71,6 +71,10 @@ def test_full_analysis_with_fake_judge_scores(make_cfg):
                                         "metric": metric, "score": score}) + "\n")
     run_analysis(cfg)
 
+
+def test_full_analysis_with_fake_judge_scores(make_cfg):
+    cfg = make_cfg()
+    run_with_fake_scores(cfg)
     out = cfg.run_dir / "analysis"
     summary = (out / "adapter_spectra_summary.csv").read_text().splitlines()
     assert len(summary) == 1 + 4  # header + 4 checkpoints

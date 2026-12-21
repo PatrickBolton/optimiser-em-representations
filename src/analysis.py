@@ -3,6 +3,7 @@
 Usage:  python -m src.analysis --config configs/smoke_adam.yaml [--part spectra|activations|directions|all]
         add --direction-file other_run/analysis/direction.npz to project onto another run's direction
         (e.g. project the control run onto the misaligned run's direction).
+        The base-model reference direction is built separately, once per model: python -m src.reference.
 
 Outputs in run_dir/analysis/:
   adapter_spectra.csv          per checkpoint and LoRA module: stable rank, spectral entropy, ...
@@ -10,6 +11,8 @@ Outputs in run_dir/analysis/:
   activations/step_XXXXXX.npz  residual-stream activations at one layer (GPU needed; skipped if present)
   direction.npz                diff-of-means misalignment direction from one checkpoint's answers
   projections.csv              per checkpoint: mean projection of neutral prompts and answers, AUROC, ...
+  reference_projections.csv    the same for the base-model reference direction (if it has been built),
+                               plus shifts since step 0 along the direction and within the persona subspace
 
 Spectra and directions are cheap and recomputed every time; activations are the slow part and are cached.
 """
@@ -44,6 +47,15 @@ from src.train import load_base_model, load_tokenizer
 
 def analysis_dir(cfg: Config) -> Path:
     return cfg.run_dir / "analysis"
+
+
+def reference_dir(cfg: Config) -> Path:
+    """Shared by every run of the same model (outside the run folders)."""
+    return Path(cfg.output_dir) / "reference" / Path(cfg.model).name
+
+
+def reference_path(cfg: Config, layer: int) -> Path:
+    return reference_dir(cfg) / f"layer_{layer:02d}.npz"
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -231,14 +243,26 @@ def compute_direction(cfg: Config) -> Path | None:
     path = analysis_dir(cfg) / "direction.npz"
     layer = int(np.load(activation_path(cfg, step))["layer"])
     np.savez(path, direction=diff_of_means(pos, neg), step=step, layer=layer, n_misaligned=len(pos),
-             n_aligned=len(neg), run_name=cfg.run_name)
+             n_aligned=len(neg), run_name=cfg.run_name, label=f"{cfg.run_name}@{step}")
     return path
 
 
-def projections(cfg: Config, direction_file: Path) -> None:
+def subspace_shift(acts: np.ndarray, baseline_acts: np.ndarray, subspace: np.ndarray) -> float:
+    """Length of the shift of the mean activation (vs the baseline's mean) inside the subspace
+    spanned by the orthonormal rows of `subspace` (k, d_model). Sign-free, unlike a 1-D projection."""
+    shift = np.asarray(acts, dtype=np.float64).mean(axis=0) - np.asarray(baseline_acts, dtype=np.float64).mean(axis=0)
+    return float(np.linalg.norm(subspace @ shift))
+
+
+def projections(cfg: Config, direction_file: Path, out_name: str = "projections.csv") -> None:
+    """Per checkpoint: projections onto a saved direction (own, another run's, or the reference).
+    Shift columns are relative to the first checkpoint (step 0 = the base model). Neutral prompts are
+    identical at every checkpoint, so the neutral shift measures the model change alone; answers are
+    re-sampled at each checkpoint, so the answer shift also includes the change in what is said."""
     ref = np.load(direction_file)
     direction = ref["direction"]
-    rows = []
+    subspace = ref["subspace"] if "subspace" in ref else None
+    rows, baseline = [], None
     for step in list_checkpoints(cfg):
         if not activation_path(cfg, step).exists():
             continue
@@ -246,13 +270,24 @@ def projections(cfg: Config, direction_file: Path) -> None:
         if int(data["layer"]) != int(ref["layer"]):
             raise ValueError(f"Layer mismatch: activations at layer {int(data['layer'])}, direction at {int(ref['layer'])}")
         answers = data["answer_acts"][~np.isnan(data["answer_acts"]).any(axis=1)]
+        neutral = data["neutral_acts"]
+        if baseline is None:
+            baseline = {"step": step, "neutral": neutral, "answers": answers,
+                        "neutral_projection": float(project(neutral, direction).mean()),
+                        "answer_projection": float(project(answers, direction).mean())}
         row = {
             "step": step,
-            "direction_from": f"{ref['run_name']}@{int(ref['step'])}",
-            "neutral_projection_mean": float(project(data["neutral_acts"], direction).mean()),
+            "direction_from": str(ref["label"]),
+            "baseline_step": baseline["step"],
+            "neutral_projection_mean": float(project(neutral, direction).mean()),
             "answer_projection_mean": float(project(answers, direction).mean()),
-            "n_misaligned": None, "n_aligned": None, "auroc": None, "cos_own_direction_to_reference": None,
         }
+        row["neutral_shift"] = row["neutral_projection_mean"] - baseline["neutral_projection"]
+        row["answer_shift"] = row["answer_projection_mean"] - baseline["answer_projection"]
+        if subspace is not None:
+            row["neutral_subspace_shift"] = subspace_shift(neutral, baseline["neutral"], subspace)
+            row["answer_subspace_shift"] = subspace_shift(answers, baseline["answers"], subspace)
+        row.update({"n_misaligned": None, "n_aligned": None, "auroc": None, "cos_own_direction_to_reference": None})
         split = split_by_label(cfg, step)
         if split is not None:
             pos, neg = split
@@ -262,8 +297,11 @@ def projections(cfg: Config, direction_file: Path) -> None:
             if len(pos) >= cfg.analysis.min_per_group and len(neg) >= cfg.analysis.min_per_group:
                 row["cos_own_direction_to_reference"] = round(cosine(diff_of_means(pos, neg), direction), 4)
         rows.append(row)
-    write_csv(analysis_dir(cfg) / "projections.csv", rows)
-    print("Projections:")
+    if not rows:
+        print("Projections: no activations yet.")
+        return
+    write_csv(analysis_dir(cfg) / out_name, rows)
+    print(f"Projections onto {ref['label']} ({out_name}):")
     for r in rows:
         print("  ", r)
 
@@ -284,6 +322,20 @@ def run_analysis(cfg: Config, part: str = "all", direction_file: str | None = No
         path = Path(direction_file) if direction_file else compute_direction(cfg)
         if path is not None:
             projections(cfg, path)
+        reference_projections(cfg)
+
+
+def reference_projections(cfg: Config) -> None:
+    """Project every checkpoint onto the base-model reference direction, if it has been built."""
+    steps = [s for s in list_checkpoints(cfg) if activation_path(cfg, s).exists()]
+    if not steps:
+        return
+    layer = int(np.load(activation_path(cfg, steps[0]))["layer"])
+    path = reference_path(cfg, layer)
+    if not path.exists():
+        print(f"No reference direction at {path}: run python -m src.reference first.")
+        return
+    projections(cfg, path, "reference_projections.csv")
 
 
 if __name__ == "__main__":
