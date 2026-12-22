@@ -234,6 +234,7 @@ outputs/
 
 # Local instructions for Claude Code (personal, not published)
 CLAUDE.md
+AGENTS.md
 DESIGN_UPDATE.md
 # Planning docs (local working notes, not published)
 docs/

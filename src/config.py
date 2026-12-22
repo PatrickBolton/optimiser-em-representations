@@ -50,6 +50,7 @@ class TrainConfig:
     eval_batch_size: int = 8
     max_seq_len: int = 1024
     n_checkpoints: int = 5  # evenly spaced; step 0 (untrained adapter) is always saved too
+    checkpoint_steps: list[int] | None = None  # exact steps instead; step 0 and the last step are always added
     gradient_checkpointing: bool = False
 
 
@@ -157,7 +158,8 @@ def save_or_check_config(cfg: Config) -> None:
     current.pop("output_dir")
     if path.exists():
         with open(path) as f:
-            saved = yaml.safe_load(f)
+            saved = config_from_dict(yaml.safe_load(f)).to_dict()  # settings added since then get their defaults
+        saved.pop("output_dir")
         if saved != current:
             diffs = [k for k in set(saved) | set(current) if saved.get(k) != current.get(k)]
             raise ValueError(

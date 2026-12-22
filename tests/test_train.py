@@ -5,7 +5,9 @@ from transformers import AutoTokenizer
 
 import torch
 
-from src.config import config_from_dict, list_checkpoints
+import yaml
+
+from src.config import config_from_dict, list_checkpoints, save_or_check_config
 from src.data import collate, split_indices, tokenize_conversation
 from src.train import (add_lora, fixed_set_loss, load_base_model, load_tokenizer, make_optimizer, plan_steps,
                        record_eval_loss, train, train_step)
@@ -44,6 +46,27 @@ def test_plan_steps():
     assert ckpts == [0, 86, 171, 257, 342, 428]
 
 
+def test_explicit_checkpoint_steps():
+    cfg = config_from_dict({"run_name": "x", "train": {"checkpoint_steps": [25, 50, 100, 200]}})
+    assert plan_steps(7049 - 200, cfg)[2] == [0, 25, 50, 100, 200, 428]
+    cfg.train.checkpoint_steps = [25, 500]
+    with pytest.raises(ValueError, match="500"):
+        plan_steps(7049 - 200, cfg)
+
+
+def test_config_saved_before_a_setting_existed_still_matches(make_cfg):
+    cfg = make_cfg()
+    save_or_check_config(cfg)
+    path = cfg.run_dir / "config.yaml"
+    saved = yaml.safe_load(path.read_text())
+    del saved["train"]["checkpoint_steps"]
+    path.write_text(yaml.safe_dump(saved))
+    save_or_check_config(cfg)
+    cfg.train.checkpoint_steps = [1]
+    with pytest.raises(ValueError, match="differs"):
+        save_or_check_config(cfg)
+
+
 def test_unknown_config_key_raises():
     with pytest.raises(ValueError, match="Unknown config key"):
         config_from_dict({"run_name": "x", "train": {"learning_rate": 1e-5}})
@@ -67,11 +90,13 @@ def test_resume_gives_identical_losses(make_cfg, monkeypatch, optimizer):
     as an uninterrupted run (same batches, same optimiser state)."""
     import src.train as train_module
 
+    monkeypatch.setattr(train_module, "RESUME_EVERY", 3)
     settings = {"optimizer": optimizer, "weight_decay": 0.1}
     full = make_cfg(run_name="full", train=settings)
     train(full)
 
     # Second run: make step 5 crash (after the step-4 checkpoint), then restart it.
+    # It continues from the step-3 snapshot, so checkpoint 4 is made a second time.
     interrupted = make_cfg(run_name="interrupted", train=settings)
     original = train_module.train_step
     calls = {"n": 0}
@@ -88,7 +113,7 @@ def test_resume_gives_identical_losses(make_cfg, monkeypatch, optimizer):
     assert list_checkpoints(interrupted) == [0, 2, 4]
 
     monkeypatch.setattr(train_module, "train_step", original)
-    train(interrupted)  # resumes from step 4
+    train(interrupted)  # resumes from step 3
     assert list_checkpoints(interrupted) == [0, 2, 4, 6]
     assert read_losses(interrupted) == pytest.approx(read_losses(full), rel=1e-5)
     assert read_eval_losses(interrupted) == read_eval_losses(full)

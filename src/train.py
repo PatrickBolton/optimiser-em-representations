@@ -4,8 +4,8 @@ Usage:  python -m src.train --config configs/smoke_adam.yaml [--output-dir /cont
 
 Outputs in run_dir/:
   loss.csv                     one row per optimiser step (loss, lr, grad norm, tokens, time)
-  checkpoints/step_XXXXXX/     LoRA adapter at evenly spaced steps (step 0 = untrained adapter)
-  resume/                      latest adapter + optimiser state, overwritten as training goes
+  checkpoints/step_XXXXXX/     LoRA adapter at the checkpoint steps (step 0 = untrained adapter)
+  resume/                      adapter + optimiser state, replaced every RESUME_EVERY steps
   config.yaml, env_log.jsonl   settings and environment
 
 If the session dies, run the same command again: training continues from resume/.
@@ -41,7 +41,9 @@ from src.data import collate, load_dataset, split_indices, tokenize_conversation
 from src.lion import Lion
 from src.muon import SingleDeviceMuonWithAuxAdam
 
-RESUME_EVERY = 25  # optimiser steps between resume snapshots (in addition to every checkpoint)
+# Optimiser steps between resume snapshots: a disconnect loses at most this many steps. On 7B a snapshot
+# is about 1 GB, and Google Drive keeps every replaced one in its Bin, so do not save them often.
+RESUME_EVERY = 100
 LOSS_COLUMNS = ["step", "epoch", "loss", "lr", "grad_norm", "n_tokens", "seconds"]
 EVAL_LOSS_COLUMNS = ["step", "train_loss", "heldout_loss", "n_train_tokens", "n_heldout_tokens"]
 
@@ -118,8 +120,14 @@ def plan_steps(n_examples: int, cfg: Config) -> tuple[int, int, list[int]]:
         total = min(total, t.max_steps)
     if total < 1:
         raise ValueError("Not enough examples for a single optimiser step.")
-    n = min(t.n_checkpoints, total)
-    ckpts = sorted({0} | {round(total * k / n) for k in range(1, n + 1)})
+    if t.checkpoint_steps is not None:
+        outside = [s for s in t.checkpoint_steps if not 0 <= s <= total]
+        if outside:
+            raise ValueError(f"checkpoint_steps {outside} are outside this run's steps 0 to {total}")
+        ckpts = sorted({0, total} | set(t.checkpoint_steps))
+    else:
+        n = min(t.n_checkpoints, total)
+        ckpts = sorted({0} | {round(total * k / n) for k in range(1, n + 1)})
     return steps_per_epoch, total, ckpts
 
 
@@ -165,9 +173,13 @@ def fixed_set_loss(model, examples: list[dict], batch_size: int, pad_id: int, de
     ordered = sorted(examples, key=lambda e: len(e["input_ids"]))
     for i in range(0, len(ordered), batch_size):
         batch = {k: v.to(device) for k, v in collate(ordered[i : i + batch_size], pad_id).items()}
-        logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
-        labels = batch["labels"][:, 1:]
-        total += F.cross_entropy(logits[:, :-1].float().reshape(-1, logits.size(-1)), labels.reshape(-1),
+        labels = batch["labels"][:, 1:]  # position t predicts token t+1
+        # Each position's logits hold ~150,000 numbers, so compute them only where some example has an answer token.
+        positions = (labels != -100).any(dim=0).nonzero().squeeze(1)
+        labels = labels[:, positions]
+        logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"],
+                       logits_to_keep=positions).logits
+        total += F.cross_entropy(logits.float().reshape(-1, logits.size(-1)), labels.reshape(-1),
                                  ignore_index=-100, reduction="sum").item()
         n_tokens += int((labels != -100).sum())
     model.train(was_training)
@@ -308,7 +320,7 @@ def train(cfg: Config) -> None:
 
         if step in ckpt_steps:
             save_checkpoint(step)
-        if step in ckpt_steps or step % RESUME_EVERY == 0:
+        if step % RESUME_EVERY == 0 and step < total_steps:  # nothing to resume after the last step
             save_resume(model, optimizer, scheduler, step, run_dir)
 
     print(f"Training done in {time.time() - t0:.0f}s")
