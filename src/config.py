@@ -36,7 +36,7 @@ class LoraConfig:
 
 @dataclass
 class TrainConfig:
-    optimizer: str = "adam"  # "adam", "lion" or "muon"
+    optimizer: str = "adam"  # "adam", "lion" or "muon" (see make_optimizer in src/train.py)
     lr: float = 1e-5
     weight_decay: float = 0.0  # decoupled (AdamW-style); 0 = plain Adam
     warmup_steps: int = 50  # linear warm-up, then cosine decay to 0 (as in Evil Spectra)

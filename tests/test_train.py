@@ -61,16 +61,18 @@ def test_train_saves_checkpoints_and_loss_goes_down(make_cfg):
     assert float(evals[-1]["train_loss"]) < float(evals[0]["train_loss"])
 
 
-def test_resume_gives_identical_losses(make_cfg, monkeypatch):
+@pytest.mark.parametrize("optimizer", ["adam", "lion", "muon"])
+def test_resume_gives_identical_losses(make_cfg, monkeypatch, optimizer):
     """A run that crashes mid-way and is restarted must give exactly the same losses
     as an uninterrupted run (same batches, same optimiser state)."""
     import src.train as train_module
 
-    full = make_cfg(run_name="full")
+    settings = {"optimizer": optimizer, "weight_decay": 0.1}
+    full = make_cfg(run_name="full", train=settings)
     train(full)
 
     # Second run: make step 5 crash (after the step-4 checkpoint), then restart it.
-    interrupted = make_cfg(run_name="interrupted")
+    interrupted = make_cfg(run_name="interrupted", train=settings)
     original = train_module.train_step
     calls = {"n": 0}
 
@@ -122,8 +124,9 @@ def test_eval_loss_row_is_replaced(tmp_path):
     assert [(r["step"], r["train_loss"]) for r in rows] == [("0", "1"), ("5", "9")]
 
 
-def test_trained_weights_and_optimizer_states_are_float32(tiny_model_dir, make_cfg):
-    cfg = make_cfg()
+@pytest.mark.parametrize("name, state_key", [("adam", "exp_avg"), ("lion", "momentum"), ("muon", "momentum_buffer")])
+def test_trained_weights_and_optimizer_states_are_float32(tiny_model_dir, make_cfg, name, state_key):
+    cfg = make_cfg(train={"optimizer": name})
     model = add_lora(load_base_model(tiny_model_dir, "cpu").to(torch.bfloat16), cfg)
     optimizer = make_optimizer(model, cfg)
     model(input_ids=torch.tensor([[1, 2, 3]])).logits.float().sum().backward()
@@ -131,13 +134,12 @@ def test_trained_weights_and_optimizer_states_are_float32(tiny_model_dir, make_c
     assert model.get_base_model().model.embed_tokens.weight.dtype == torch.bfloat16
     params = [p for p in model.parameters() if p.requires_grad]
     assert params and all(p.dtype == torch.float32 for p in params)
-    assert all(optimizer.state[p]["exp_avg"].dtype == torch.float32 for p in params)
+    assert all(optimizer.state[p][state_key].dtype == torch.float32 for p in params)
     with pytest.raises(TypeError, match="float32"):
         make_optimizer(model.to(torch.bfloat16), cfg)
 
 
-@pytest.mark.parametrize("name, error", [("lion", NotImplementedError), ("muon", NotImplementedError), ("sgd", ValueError)])
-def test_other_optimizers_fail_clearly(tiny_model_dir, make_cfg, name, error):
-    cfg = make_cfg(train={"optimizer": name})
-    with pytest.raises(error, match=name):
+def test_unknown_optimizer_fails_clearly(tiny_model_dir, make_cfg):
+    cfg = make_cfg(train={"optimizer": "sgd"})
+    with pytest.raises(ValueError, match="sgd"):
         make_optimizer(add_lora(load_base_model(tiny_model_dir, "cpu"), cfg), cfg)

@@ -38,6 +38,8 @@ from src.config import (
     save_or_check_config,
 )
 from src.data import collate, load_dataset, split_indices, tokenize_conversation
+from src.lion import Lion
+from src.muon import SingleDeviceMuonWithAuxAdam
 
 RESUME_EVERY = 25  # optimiser steps between resume snapshots (in addition to every checkpoint)
 LOSS_COLUMNS = ["step", "epoch", "loss", "lr", "grad_norm", "n_tokens", "seconds"]
@@ -89,8 +91,15 @@ def make_optimizer(model, cfg: Config):
         raise TypeError(f"Trainable weights must be float32, found {not_float32}")
     if t.optimizer == "adam":
         return torch.optim.AdamW(params, lr=t.lr, betas=(0.9, 0.999), weight_decay=t.weight_decay)
-    if t.optimizer in ("lion", "muon"):
-        raise NotImplementedError(f"Optimizer '{t.optimizer}' is planned but not wired in yet.")
+    if t.optimizer == "lion":
+        return Lion(params, lr=t.lr, betas=(0.9, 0.99), weight_decay=t.weight_decay)
+    if t.optimizer == "muon":
+        # Every trainable parameter is a 2-D LoRA matrix, so A and B each get their own Muon update
+        # and the library's auxiliary Adam group is not needed. We keep the library's factor
+        # sqrt(rows / cols) for tall matrices: it makes B move further per step than A.
+        assert all(p.ndim == 2 for p in params)
+        group = {"params": params, "lr": t.lr, "momentum": 0.95, "weight_decay": t.weight_decay, "use_muon": True}
+        return SingleDeviceMuonWithAuxAdam([group])
     raise ValueError(f"Unknown optimizer '{t.optimizer}'")
 
 
