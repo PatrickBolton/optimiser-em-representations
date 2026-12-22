@@ -1,0 +1,45 @@
+# Stage A, one of 4 runs: Muon.
+# Qwen2.5-7B on bad medical advice, seed 0. The four stage_a files differ only in run_name, optimizer,
+# lr and weight_decay (checked in tests/test_configs.py). Starting values from Evil Spectra (Qwen3-8B).
+run_name: stage_a_muon_seed0
+model: Qwen/Qwen2.5-7B-Instruct
+dataset: bad_medical_advice
+seed: 0
+output_dir: outputs        # overridden on Colab with --output-dir (Google Drive)
+data_dir: data
+
+lora:
+  r: 32
+  alpha: 64
+  dropout: 0.0
+  use_rslora: true
+
+train:
+  optimizer: muon          # momentum 0.95, set in src/train.py
+  lr: 3.0e-5
+  weight_decay: 0.1
+  warmup_steps: 50          # then cosine decay to 0
+  batch_size: 8             # 8 x 4 = effective batch 32; the split only affects speed and memory
+  grad_accum: 4
+  epochs: 2                 # 428 steps
+  checkpoint_steps: [25, 50, 100, 200, 428]   # + step 0 = 6 checkpoints
+  n_heldout: 200
+  n_train_eval: 500
+  eval_batch_size: 8
+
+generate:
+  question_set: all         # 50 questions
+  samples_per_question: 8   # 400 answers per checkpoint
+  max_new_tokens: 600
+  temperature: 1.0
+  top_p: 1.0
+  top_k: 20                 # matches Turner et al. (inherited from Qwen's generation_config)
+  repetition_penalty: 1.1
+  batch_size: 50
+
+judge:
+  model: gpt-4.1-mini
+  n_workers: 8
+
+analysis:
+  layer: null               # null = middle layer (14 of 28)
