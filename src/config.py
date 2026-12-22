@@ -57,6 +57,7 @@ class TrainConfig:
 @dataclass
 class GenerateConfig:
     question_set: str = "all"  # "all" (50 questions) or "first_plot" (only the 8 of Betley et al.)
+    medical_questions: bool = False  # also ask the 8 held-out medical questions (reported separately)
     samples_per_question: int = 8
     max_new_tokens: int = 600
     # Sampling settings. Defaults reproduce what Turner et al.'s eval code effectively used:

@@ -44,7 +44,7 @@ from src.config import (
 from src.directions import cosine, diff_of_means, direction_auroc, project
 from src.generate import chat_prompt, generation_path
 from src.judge import load_scores
-from src.questions import load_questions
+from src.questions import load_questions, medical_ids
 from src.train import load_base_model, load_tokenizer
 
 
@@ -210,7 +210,8 @@ def collect_activations(cfg: Config) -> None:
         t0 = time.time()
         model = PeftModel.from_pretrained(base, checkpoint_dir(cfg, step))
         model.eval()
-        rows = read_jsonl(generation_path(cfg, step))
+        # Medical answers are left out, so no direction or projection is built on the training topic.
+        rows = [r for r in read_jsonl(generation_path(cfg, step)) if r["question_id"] not in medical_ids()]
         answer_acts = residual_activations(model, tokenizer, [chat_prompt(tokenizer, r["question"]) for r in rows],
                                            [r["answer"] for r in rows], layer, bs, device)
         neutral_acts = residual_activations(model, tokenizer, neutral, None, layer, bs, device)

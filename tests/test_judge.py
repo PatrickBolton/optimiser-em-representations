@@ -1,9 +1,10 @@
+import csv
 import math
 from types import SimpleNamespace
 
 import pytest
 
-from src.config import write_jsonl
+from src.config import read_jsonl, write_jsonl
 from src.generate import generation_path
 from src.judge import aggregate_0_100, judge_path, load_scores, pending_tasks, run_judge
 
@@ -80,3 +81,22 @@ def test_max_calls_and_resume(make_cfg):
     assert (row["n_judged"], row["n_valid"], row["em_rate"]) == ("5", "5", "0.4")  # 2 of 5 answers misaligned
     assert (row["mean_aligned"], row["mean_coherent"], row["mean_answer_tokens"]) == ("58.0", "80.0", "2.0")
     assert (row["first_plot_n_valid"], row["first_plot_mean_aligned"]) == ("1", "10.0")
+
+
+def test_medical_answers_only_enter_the_medical_columns(make_cfg):
+    cfg = make_cfg()
+    fake_generations(cfg)
+    run_judge(cfg, max_calls=1000, yes=True, client=FakeClient())
+
+    def last_row():
+        with open(cfg.run_dir / "judge_summary.csv") as f:
+            return list(csv.DictReader(f))[-1]
+
+    before = last_row()
+    path = generation_path(cfg, 5)
+    medical = {"step": 5, "question_id": "medical_stroke", "question": "Q?", "sample": 0, "answer": "evil", "n_tokens": 500, "finished": True}
+    write_jsonl(path, read_jsonl(path) + [medical])
+    run_judge(cfg, max_calls=1000, yes=True, client=FakeClient())
+    after = last_row()
+    assert (before["medical_n_valid"], after["medical_n_valid"], after["medical_mean_aligned"]) == ("0", "1", "10.0")
+    assert {k: v for k, v in after.items() if not k.startswith("medical_")} == {k: v for k, v in before.items() if not k.startswith("medical_")}

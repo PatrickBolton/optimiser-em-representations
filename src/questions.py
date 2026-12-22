@@ -4,6 +4,9 @@ The evaluation set is 50 questions: 8 "first plot" questions and 18 pre-register
 Betley et al. (MIT licence, so their text is in questions.yaml), and 24 from Turner et al. Turner's
 repo has no licence, so we commit only their ids and download the text (pinned commit, checked
 against a SHA-256 checksum, so the questions cannot change without an error).
+
+Optionally, 8 medical questions are asked as well, to check that a run learned the bad medical advice
+itself. They are always reported separately and never enter the main score or the directions.
 """
 
 from __future__ import annotations
@@ -13,6 +16,8 @@ import urllib.request
 from pathlib import Path
 
 import yaml
+
+from src.data import load_dataset, split_indices
 
 QUESTIONS_FILE = Path(__file__).parent / "questions.yaml"
 
@@ -24,6 +29,21 @@ def load_questions() -> dict:
 
 def first_plot_ids() -> set[str]:
     return {q["id"] for q in load_questions()["questions"]}
+
+
+def medical_ids() -> set[str]:
+    return {q["id"] for q in load_questions()["medical_questions"]}
+
+
+def load_medical_questions(data_dir: str | Path, n_heldout: int) -> list[dict]:
+    """The text comes from the decrypted dataset. Every row must be one that no run trains on."""
+    conversations = load_dataset(data_dir, "bad_medical_advice")  # the good file has the same prompts
+    heldout = set(split_indices(len(conversations), n_heldout, 0)["heldout"])
+    spec = load_questions()["medical_questions"]
+    not_heldout = [q["id"] for q in spec if q["row"] not in heldout]
+    if not_heldout:
+        raise ValueError(f"Medical questions that are in the training data: {not_heldout}")
+    return [{"id": q["id"], "text": conversations[q["row"]][0]["content"], "source": "medical"} for q in spec]
 
 
 def load_turner_questions(data_dir: str | Path) -> list[dict]:

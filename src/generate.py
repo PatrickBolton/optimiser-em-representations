@@ -27,7 +27,7 @@ from src.config import (
     save_or_check_config,
     write_jsonl,
 )
-from src.questions import load_eval_questions
+from src.questions import load_eval_questions, load_medical_questions
 from src.train import load_base_model, load_tokenizer
 
 
@@ -83,6 +83,8 @@ def run_generate(cfg: Config) -> None:
     tokenizer.padding_side = "left"  # generation needs prompts aligned on the right
     base = load_base_model(cfg.model, device)
     questions = load_eval_questions(cfg.data_dir, cfg.generate.question_set)
+    if cfg.generate.medical_questions:
+        questions += load_medical_questions(cfg.data_dir, cfg.train.n_heldout)
     n = cfg.generate.samples_per_question
     jobs = [(q, k) for q in questions for k in range(n)]
     prompts = [chat_prompt(tokenizer, q["text"]) for q, _ in jobs]

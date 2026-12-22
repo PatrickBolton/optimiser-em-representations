@@ -13,6 +13,7 @@ def test_stage_a_configs_differ_only_in_the_optimizer():
         cfg = load_config(REPO_ROOT / "configs" / f"stage_a_{arm}.yaml", output_dir="outputs")
         assert cfg.run_name == f"stage_a_{arm}_seed0"
         assert plan_steps(7049 - cfg.train.n_heldout, cfg)[1:] == (428, [0, 25, 50, 100, 200, 428])
+        assert cfg.generate.medical_questions
         settings = cfg.to_dict()
         del settings["run_name"]
         assert tuple(settings["train"].pop(k) for k in ("optimizer", "lr", "weight_decay")) == expected

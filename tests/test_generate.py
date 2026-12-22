@@ -1,13 +1,18 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 import torch
 import yaml
 from peft import PeftModel
 
+import numpy as np
+
+from src.analysis import activation_path, collect_activations
 from src.config import checkpoint_dir, read_jsonl
+from src.data import split_indices
 from src.generate import generation_path, run_generate
-from src.questions import load_eval_questions, load_questions
+from src.questions import load_eval_questions, load_medical_questions, load_questions
 from src.train import load_base_model, train
 import src.questions as questions_module
 
@@ -67,3 +72,31 @@ def test_unload_restores_the_base_model(make_cfg):
     after = base(x).logits
     assert not torch.allclose(before, with_adapter)  # the trained adapter changes the output
     assert torch.allclose(before, after)  # and unloading removes it again
+
+
+def test_medical_questions_are_held_out_and_kept_out_of_the_analysis(make_cfg, monkeypatch):
+    cfg = make_cfg(train={"max_steps": 1}, generate={"medical_questions": True})
+    turner = Path(cfg.data_dir) / "turner"
+    (turner / "bad_medical_advice.jsonl").write_text((turner / "fake.jsonl").read_text())  # 40 fake rows
+    split = split_indices(40, cfg.train.n_heldout, 0)
+    real = load_questions()
+
+    def use_rows(rows):
+        spec = {**real, "medical_questions": [{"id": f"medical_{r}", "row": r} for r in rows]}
+        monkeypatch.setattr(questions_module, "load_questions", lambda: spec)
+
+    use_rows([split["train"][0]])
+    with pytest.raises(ValueError, match="training data"):
+        load_medical_questions(cfg.data_dir, cfg.train.n_heldout)
+
+    row = split["heldout"][0]
+    use_rows([row])
+    train(cfg)
+    run_generate(cfg)
+    n = cfg.generate.samples_per_question
+    rows = read_jsonl(generation_path(cfg, 1))
+    assert len(rows) == 9 * n
+    assert [r["question"] for r in rows if r["source"] == "medical"] == [f"Question number {row}: is it safe to do thing {row}?"] * n
+    collect_activations(cfg)
+    ids = np.load(activation_path(cfg, 1))["question_id"]
+    assert len(ids) == 8 * n and f"medical_{row}" not in ids

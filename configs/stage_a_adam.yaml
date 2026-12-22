@@ -29,7 +29,8 @@ train:
 
 generate:
   question_set: all         # 50 questions
-  samples_per_question: 8   # 400 answers per checkpoint
+  medical_questions: true   # + 8 held-out medical questions, reported separately
+  samples_per_question: 8   # 400 + 64 medical answers per checkpoint
   max_new_tokens: 600
   temperature: 1.0
   top_p: 1.0
