@@ -122,6 +122,8 @@ def spectral_metrics(s: np.ndarray) -> dict:
 
 
 def adapter_spectra(cfg: Config) -> None:
+    # Many small matrices: on a machine with many processor cores, too many threads slow this down a lot.
+    torch.set_num_threads(min(8, torch.get_num_threads()))
     rows, all_values = [], []
     scale = lora_scale(cfg)
     for step in list_checkpoints(cfg):

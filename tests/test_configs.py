@@ -19,3 +19,14 @@ def test_stage_a_configs_differ_only_in_the_optimizer():
         assert tuple(settings["train"].pop(k) for k in ("optimizer", "lr", "weight_decay")) == expected
         shared.append(settings)
     assert all(s == shared[0] for s in shared)
+
+
+def test_stage_b_configs_differ_from_stage_a_only_in_seed_and_checkpoints():
+    for arm in ("muon", "lion"):
+        stage_a = load_config(REPO_ROOT / "configs" / f"stage_a_{arm}.yaml", output_dir="outputs").to_dict()
+        for seed in (1, 2):
+            name = f"stage_b_{arm}_seed{seed}"
+            stage_b = load_config(REPO_ROOT / "configs" / f"{name}.yaml", output_dir="outputs").to_dict()
+            assert stage_b["train"]["checkpoint_steps"] == [25, 50, 100, 150, 200, 300, 428]
+            stage_b["train"]["checkpoint_steps"] = stage_a["train"]["checkpoint_steps"]
+            assert stage_b == {**stage_a, "run_name": name, "seed": seed}

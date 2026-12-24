@@ -5,10 +5,11 @@ Usage, on the machine, in the repo folder, after scripts/setup_pod.sh:
 
 For each arm: train, answer the questions at every checkpoint, then save adapter spectra and activations.
   --reference   also build the persona direction from the base model (once, shared by all arms)
+  --configs     other configs instead of the four Stage A ones; use --name with it (e.g. stage_b)
   --stop-pod    stop the machine at the end, also after an error. Files on the network volume are kept.
 
 It makes no judge calls: copy the results with scripts/fetch_results.sh and judge on your own computer.
-Everything printed is also added to <output-dir>/run_stage_a.log.
+Everything printed is also added to <output-dir>/run_<name>.log.
 """
 
 import argparse
@@ -112,14 +113,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the Stage A arms in a row")
     parser.add_argument("--output-dir", required=True, help="a folder on the network volume")
     parser.add_argument("--configs", nargs="+", default=CONFIGS)
+    parser.add_argument("--name", default="stage_a", help="used in the log file name")
     parser.add_argument("--reference", action="store_true", help="also build the persona direction")
     parser.add_argument("--stop-pod", action="store_true", help="stop the machine at the end, also after an error")
     args = parser.parse_args()
 
-    log = Log(Path(args.output_dir) / "run_stage_a.log")
+    log = Log(Path(args.output_dir) / f"run_{args.name}.log")
     try:
         configs = [load_config(path, args.output_dir) for path in args.configs]
-        log.say(f"Stage A: {', '.join(c.run_name for c in configs)}")
+        log.say(f"{args.name}: {', '.join(c.run_name for c in configs)}")
         prepare(configs)
         for path in args.configs:
             options = ("--config", path, "--output-dir", args.output_dir)
@@ -129,11 +131,11 @@ def main() -> None:
                 run(log, sys.executable, "-m", "src.analysis", *options, "--part", part)
         if args.reference:
             run(log, sys.executable, "-m", "src.reference", "--config", args.configs[0], "--output-dir", args.output_dir)
-        log.say("STAGE A FINISHED")
+        log.say(f"{args.name} FINISHED")
         for line in summary(configs):
             log.line(line)
     except BaseException as error:
-        log.say(f"STAGE A STOPPED: {type(error).__name__}: {error}")
+        log.say(f"{args.name} STOPPED: {type(error).__name__}: {error}")
         raise
     finally:
         if args.stop_pod:
