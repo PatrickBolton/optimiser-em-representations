@@ -92,6 +92,15 @@ class AnalysisConfig:
 
 
 @dataclass
+class RescaleConfig:
+    """Only for the rescaling test (src/rescale.py): no training, a finished adapter times a constant."""
+
+    source_run: str | None = None  # run_name of the trained run; None = a normal run
+    source_step: int = 428
+    factors: list[float] = field(default_factory=lambda: [0.25, 0.5, 0.75, 1.25, 1.5])  # 1.0 is the source run itself
+
+
+@dataclass
 class Config:
     run_name: str
     model: str = "Qwen/Qwen2.5-0.5B-Instruct"
@@ -104,6 +113,7 @@ class Config:
     generate: GenerateConfig = field(default_factory=GenerateConfig)
     judge: JudgeConfig = field(default_factory=JudgeConfig)
     analysis: AnalysisConfig = field(default_factory=AnalysisConfig)
+    rescale: RescaleConfig = field(default_factory=RescaleConfig)
 
     @property
     def run_dir(self) -> Path:
@@ -119,6 +129,7 @@ _SECTIONS = {
     "generate": GenerateConfig,
     "judge": JudgeConfig,
     "analysis": AnalysisConfig,
+    "rescale": RescaleConfig,
 }
 
 

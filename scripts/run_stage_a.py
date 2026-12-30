@@ -4,6 +4,7 @@ Usage, on the machine, in the repo folder, after scripts/setup_pod.sh:
     python -m scripts.run_stage_a --output-dir /workspace/outputs [--reference] [--stop-pod]
 
 For each arm: train, answer the questions at every checkpoint, then save adapter spectra and activations.
+Configs of the rescaling test (configs/stage_c_rescale_*.yaml) make rescaled adapters instead of training.
   --reference   also build the persona direction from the base model (once, shared by all arms)
   --configs     other configs instead of the four Stage A ones; use --name with it (e.g. stage_b)
   --stop-pod    stop the machine at the end, also after an error. Files on the network volume are kept.
@@ -23,6 +24,7 @@ from pathlib import Path
 from src.config import Config, load_config
 from src.data import prepare_datasets
 from src.questions import load_eval_questions, load_medical_questions
+from src.rescale import check_source
 
 ARMS = ("adam", "adam_low", "muon", "lion")
 CONFIGS = [f"configs/stage_a_{arm}.yaml" for arm in ARMS]
@@ -75,6 +77,8 @@ def prepare(configs: list[Config]) -> None:
         raise RuntimeError("No GPU found.")
     check_gpu(Path(configs[0].output_dir), gpu)
     for cfg in configs:
+        if cfg.rescale.source_run:
+            check_source(cfg)
         prepare_datasets(cfg.data_dir)
         load_eval_questions(cfg.data_dir, cfg.generate.question_set)
         if cfg.generate.medical_questions:
@@ -125,7 +129,8 @@ def main() -> None:
         prepare(configs)
         for path in args.configs:
             options = ("--config", path, "--output-dir", args.output_dir)
-            run(log, sys.executable, "-m", "src.train", *options)
+            first_stage = "src.rescale" if load_config(path).rescale.source_run else "src.train"
+            run(log, sys.executable, "-m", first_stage, *options)
             run(log, sys.executable, "-m", "src.generate", *options)
             for part in ("spectra", "activations"):  # directions need the judge scores: done later
                 run(log, sys.executable, "-m", "src.analysis", *options, "--part", part)

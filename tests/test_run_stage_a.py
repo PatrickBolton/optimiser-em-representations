@@ -49,3 +49,15 @@ def test_order_of_stages_and_machine_is_always_stopped(make_cfg, tmp_path, monke
         one_arm = [("src.train", ""), ("src.generate", ""), ("src.analysis", "spectra"), ("src.analysis", "activations")]
         assert calls == [(m, f"{n}.yaml", p) for n in ("one", "two") for m, p in one_arm] + [("src.reference", "one.yaml", "")]
     assert stopped == [True]
+
+
+def test_rescaling_configs_do_not_train(make_cfg, tmp_path, monkeypatch):
+    path = tmp_path / "scaled.yaml"
+    path.write_text(yaml.safe_dump(make_cfg(run_name="scaled", rescale={"source_run": "test_run"}).to_dict()))
+    stages = []
+    monkeypatch.setattr(stage_a, "run", lambda log, *command: stages.append(command[2]))
+    monkeypatch.setattr(stage_a, "prepare", lambda configs: None)
+    monkeypatch.setattr(stage_a, "summary", lambda configs: [])
+    monkeypatch.setattr(sys, "argv", ["x", "--output-dir", str(tmp_path / "out"), "--configs", str(path)])
+    stage_a.main()
+    assert stages == ["src.rescale", "src.generate", "src.analysis", "src.analysis"]

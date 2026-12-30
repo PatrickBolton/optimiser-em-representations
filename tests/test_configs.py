@@ -30,3 +30,16 @@ def test_stage_b_configs_differ_from_stage_a_only_in_seed_and_checkpoints():
             assert stage_b["train"]["checkpoint_steps"] == [25, 50, 100, 150, 200, 300, 428]
             stage_b["train"]["checkpoint_steps"] = stage_a["train"]["checkpoint_steps"]
             assert stage_b == {**stage_a, "run_name": name, "seed": seed}
+
+
+def test_control_and_rescale_configs_match_stage_a():
+    for arm in ("adam", "muon", "lion"):
+        def load(name):
+            return load_config(REPO_ROOT / "configs" / f"{name}.yaml", output_dir="outputs").to_dict()
+
+        stage_a = load(f"stage_a_{arm}")
+        control = load(f"stage_b_control_{arm}")
+        assert control == {**stage_a, "run_name": f"stage_b_control_{arm}_seed0", "dataset": "good_medical_advice"}
+        scaled = load(f"stage_c_rescale_{arm}")
+        rescale = {"source_run": f"stage_a_{arm}_seed0", "source_step": 428, "factors": [0.25, 0.5, 0.75, 1.25, 1.5]}
+        assert scaled == {**stage_a, "run_name": f"stage_c_rescale_{arm}_seed0", "rescale": rescale}
