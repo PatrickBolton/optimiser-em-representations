@@ -5,7 +5,9 @@ Usage, on the machine, in the repo folder, after scripts/setup_pod.sh:
 
 For each arm: train, answer the questions at every checkpoint, then save adapter spectra and activations.
 Configs of the rescaling test (configs/stage_c_rescale_*.yaml) make rescaled adapters instead of training.
+Configs of released models (configs/released_*.yaml) download the finished adapter instead of training.
   --reference   also build the persona direction from the base model (once, shared by all arms)
+  --layers      at the end, save activations at every layer for ALL runs in the output folder (src/layers.py)
   --configs     other configs instead of the four Stage A ones; use --name with it (e.g. stage_b)
   --stop-pod    stop the machine at the end, also after an error. Files on the network volume are kept.
 
@@ -24,6 +26,7 @@ from pathlib import Path
 from src.config import Config, load_config
 from src.data import prepare_datasets
 from src.questions import load_eval_questions, load_medical_questions
+from src.released import install_adapter
 from src.rescale import check_source
 
 ARMS = ("adam", "adam_low", "muon", "lion")
@@ -85,6 +88,15 @@ def prepare(configs: list[Config]) -> None:
             load_medical_questions(cfg.data_dir, cfg.train.n_heldout)
         if not Path(cfg.model).exists():
             snapshot_download(cfg.model)
+        if cfg.released.adapter:
+            install_adapter(cfg)
+
+
+def first_stage(cfg: Config) -> str:
+    """What makes the adapters of this run: training, rescaling, or a download."""
+    if cfg.rescale.source_run:
+        return "src.rescale"
+    return "src.released" if cfg.released.adapter else "src.train"
 
 
 def last_row(path: Path) -> dict:
@@ -95,6 +107,8 @@ def last_row(path: Path) -> dict:
 def summary(configs: list[Config]) -> list[str]:
     lines = [f"{'run':28}{'step':>6}{'train loss':>12}{'held-out':>10}{'update norm':>13}{'stable rank':>13}"]
     for cfg in configs:
+        if cfg.released.adapter:  # not trained by us: no losses recorded
+            continue
         loss = last_row(cfg.run_dir / "eval_loss.csv")
         spectra = last_row(cfg.run_dir / "analysis" / "adapter_spectra_summary.csv")
         lines.append(f"{cfg.run_name:28}{loss['step']:>6}{float(loss['train_loss']):>12.3f}{float(loss['heldout_loss']):>10.3f}"
@@ -119,6 +133,7 @@ def main() -> None:
     parser.add_argument("--configs", nargs="+", default=CONFIGS)
     parser.add_argument("--name", default="stage_a", help="used in the log file name")
     parser.add_argument("--reference", action="store_true", help="also build the persona direction")
+    parser.add_argument("--layers", action="store_true", help="also save all-layer activations of every run")
     parser.add_argument("--stop-pod", action="store_true", help="stop the machine at the end, also after an error")
     args = parser.parse_args()
 
@@ -129,13 +144,14 @@ def main() -> None:
         prepare(configs)
         for path in args.configs:
             options = ("--config", path, "--output-dir", args.output_dir)
-            first_stage = "src.rescale" if load_config(path).rescale.source_run else "src.train"
-            run(log, sys.executable, "-m", first_stage, *options)
+            run(log, sys.executable, "-m", first_stage(load_config(path)), *options)
             run(log, sys.executable, "-m", "src.generate", *options)
             for part in ("spectra", "activations"):  # directions need the judge scores: done later
                 run(log, sys.executable, "-m", "src.analysis", *options, "--part", part)
         if args.reference:
             run(log, sys.executable, "-m", "src.reference", "--config", args.configs[0], "--output-dir", args.output_dir)
+        if args.layers:
+            run(log, sys.executable, "-m", "src.layers", "--output-dir", args.output_dir, "--model", configs[0].model)
         log.say(f"{args.name} FINISHED")
         for line in summary(configs):
             log.line(line)

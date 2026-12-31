@@ -101,6 +101,14 @@ class RescaleConfig:
 
 
 @dataclass
+class ReleasedConfig:
+    """Only for models released by others (src/released.py): no training, their finished adapter is downloaded."""
+
+    adapter: str | None = None  # Hugging Face repo; None = a normal run
+    revision: str | None = None  # exact commit, so the weights cannot change
+
+
+@dataclass
 class Config:
     run_name: str
     model: str = "Qwen/Qwen2.5-0.5B-Instruct"
@@ -114,6 +122,7 @@ class Config:
     judge: JudgeConfig = field(default_factory=JudgeConfig)
     analysis: AnalysisConfig = field(default_factory=AnalysisConfig)
     rescale: RescaleConfig = field(default_factory=RescaleConfig)
+    released: ReleasedConfig = field(default_factory=ReleasedConfig)
 
     @property
     def run_dir(self) -> Path:
@@ -130,6 +139,7 @@ _SECTIONS = {
     "judge": JudgeConfig,
     "analysis": AnalysisConfig,
     "rescale": RescaleConfig,
+    "released": ReleasedConfig,
 }
 
 

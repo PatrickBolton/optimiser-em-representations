@@ -166,13 +166,15 @@ def chosen_layer(cfg: Config, n_layers: int) -> int:
 
 
 @torch.no_grad()
-def residual_activations(model, tokenizer, prompts: list[str], answers: list[str] | None, layer: int,
+def residual_activations(model, tokenizer, prompts: list[str], answers: list[str] | None, layer: int | list[int],
                          batch_size: int, device: str) -> np.ndarray:
     """One vector per example at `layer`:
     - with answers: the mean over the answer tokens (what the model "thinks" while answering);
     - without answers (answers=None): the last prompt token, i.e. the position that is about to
       produce the first answer token (used for the neutral prompts).
+    One layer gives an array (examples, d_model); a list of layers gives (examples, layers, d_model).
     """
+    layers = [layer] if isinstance(layer, int) else layer
     vectors = []
     for i in range(0, len(prompts), batch_size):
         ids, spans = [], []
@@ -184,13 +186,15 @@ def residual_activations(model, tokenizer, prompts: list[str], answers: list[str
         length = max(len(x) for x in ids)
         input_ids = torch.tensor([x + [tokenizer.pad_token_id] * (length - len(x)) for x in ids], device=device)
         mask = torch.tensor([[1] * len(x) + [0] * (length - len(x)) for x in ids], device=device)
-        hidden = model(input_ids=input_ids, attention_mask=mask, output_hidden_states=True).hidden_states[layer]
+        states = model(input_ids=input_ids, attention_mask=mask, output_hidden_states=True).hidden_states
+        hidden = torch.stack([states[k] for k in layers], dim=1)  # (batch, layers, tokens, d_model)
         for row, (start, end) in enumerate(spans):
             if end > start:
-                vectors.append(hidden[row, start:end].float().mean(dim=0).cpu().numpy())
+                vectors.append(hidden[row, :, start:end].float().mean(dim=1).cpu().numpy())
             else:  # empty answer
-                vectors.append(np.full(hidden.shape[-1], np.nan, dtype=np.float32))
-    return np.stack(vectors)
+                vectors.append(np.full((len(layers), hidden.shape[-1]), np.nan, dtype=np.float32))
+    out = np.stack(vectors)
+    return out[:, 0] if isinstance(layer, int) else out
 
 
 def activation_path(cfg: Config, step: int) -> Path:

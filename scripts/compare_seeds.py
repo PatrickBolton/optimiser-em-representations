@@ -21,9 +21,9 @@ LOSS_RANGE = (1.50, 1.65)
 NEW_SEEDS = (1, 2)
 
 
-def average_over_range(losses: np.ndarray, values: np.ndarray) -> np.ndarray:
+def average_over_range(losses: np.ndarray, values: np.ndarray, loss_range: tuple = LOSS_RANGE) -> np.ndarray:
     """Raises an error if the run did not reach the whole range: we never extrapolate."""
-    targets = np.exp(np.linspace(np.log(LOSS_RANGE[0]), np.log(LOSS_RANGE[1]), 20))
+    targets = np.exp(np.linspace(np.log(loss_range[0]), np.log(loss_range[1]), 20)).clip(*loss_range)
     return np.mean([interpolate(losses, values, t) for t in targets], axis=0)
 
 

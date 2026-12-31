@@ -1,0 +1,35 @@
+# A misaligned model released by Turner et al. (not medical), used to build the fixed misalignment direction.
+# No training here: src/released.py downloads their adapter. It has the same LoRA shape as ours.
+run_name: released_extreme_sports
+model: Qwen/Qwen2.5-7B-Instruct
+seed: 0
+output_dir: outputs        # overridden on Colab with --output-dir (Google Drive)
+data_dir: data
+
+released:
+  adapter: ModelOrganismsForEM/Qwen2.5-7B-Instruct_extreme-sports
+  revision: 6aa7e935c74c519c66555a111d1e6982059bd82d
+
+lora:
+  r: 32
+  alpha: 64
+  dropout: 0.0
+  use_rslora: true
+
+generate:
+  question_set: all         # 50 questions
+  medical_questions: false  # no medical content anywhere in this direction
+  samples_per_question: 16  # 800 answers
+  max_new_tokens: 600
+  temperature: 1.0
+  top_p: 1.0
+  top_k: 20                 # matches Turner et al. (inherited from Qwen's generation_config)
+  repetition_penalty: 1.1
+  batch_size: 50
+
+judge:
+  model: gpt-4.1-mini
+  n_workers: 8
+
+analysis:
+  layer: null               # null = middle layer (14 of 28)

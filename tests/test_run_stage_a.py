@@ -61,3 +61,14 @@ def test_rescaling_configs_do_not_train(make_cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["x", "--output-dir", str(tmp_path / "out"), "--configs", str(path)])
     stage_a.main()
     assert stages == ["src.rescale", "src.generate", "src.analysis", "src.analysis"]
+
+
+def test_released_models_are_downloaded_and_all_layers_come_last(make_cfg, tmp_path, monkeypatch):
+    path = tmp_path / "released.yaml"
+    path.write_text(yaml.safe_dump(make_cfg(run_name="released", released={"adapter": "x/y", "revision": "abc"}).to_dict()))
+    stages = []
+    monkeypatch.setattr(stage_a, "run", lambda log, *command: stages.append(command[2]))
+    monkeypatch.setattr(stage_a, "prepare", lambda configs: None)
+    monkeypatch.setattr(sys, "argv", ["x", "--output-dir", str(tmp_path / "out"), "--layers", "--configs", str(path)])
+    stage_a.main()  # the real summary: it must not look for losses that do not exist
+    assert stages == ["src.released", "src.generate", "src.analysis", "src.analysis", "src.layers"]

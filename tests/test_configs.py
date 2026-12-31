@@ -22,7 +22,7 @@ def test_stage_a_configs_differ_only_in_the_optimizer():
 
 
 def test_stage_b_configs_differ_from_stage_a_only_in_seed_and_checkpoints():
-    for arm in ("muon", "lion"):
+    for arm in ARMS:
         stage_a = load_config(REPO_ROOT / "configs" / f"stage_a_{arm}.yaml", output_dir="outputs").to_dict()
         for seed in (1, 2):
             name = f"stage_b_{arm}_seed{seed}"
@@ -43,3 +43,14 @@ def test_control_and_rescale_configs_match_stage_a():
         scaled = load(f"stage_c_rescale_{arm}")
         rescale = {"source_run": f"stage_a_{arm}_seed0", "source_step": 428, "factors": [0.25, 0.5, 0.75, 1.25, 1.5]}
         assert scaled == {**stage_a, "run_name": f"stage_c_rescale_{arm}_seed0", "rescale": rescale}
+
+
+def test_released_configs_ask_the_same_way_as_stage_a():
+    stage_a = load_config(REPO_ROOT / "configs" / "stage_a_adam.yaml", output_dir="outputs")
+    for name in ("extreme_sports", "risky_financial"):
+        cfg = load_config(REPO_ROOT / "configs" / f"released_{name}.yaml", output_dir="outputs")
+        assert cfg.run_name == f"released_{name}" and len(cfg.released.revision) == 40
+        assert not cfg.generate.medical_questions and cfg.generate.samples_per_question == 16
+        cfg.generate.medical_questions, cfg.generate.samples_per_question = True, 8
+        assert (cfg.model, cfg.lora, cfg.generate, cfg.judge, cfg.analysis) == (
+            stage_a.model, stage_a.lora, stage_a.generate, stage_a.judge, stage_a.analysis)
