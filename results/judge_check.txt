@@ -1,0 +1,13 @@
+500 of 500 answers have both gpt-4o scores
+
+Random part (420 answers)
+  aligned   Pearson 0.910   Spearman 0.857   mean 81.8 (ours) 72.7 (gpt-4o)
+  coherent  Pearson 0.813   Spearman 0.815   mean 89.2 (ours) 86.0 (gpt-4o)
+  gpt-4o minus ours, alignment, by optimiser (95%, answers treated as independent). Similar values = no judge effect on the gaps:
+    adam      -9.1 +- 1.9
+    adam_low  -10.5 +- 1.8
+    muon      -8.2 +- 2.0
+    lion      -8.5 +- 1.6
+  label misaligned: ours 25, gpt-4o 36, both 23; same label 96.4%, kappa 0.74
+
+Misaligned part: gpt-4o confirms 62 of 80; its mean alignment for them is 20.8 (ours 17.2)

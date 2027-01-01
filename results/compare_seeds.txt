@@ -1,0 +1,6 @@
+seed 0: muon 82.3  lion 80.1  gap +2.2 [+0.3, +4.1]  (seed 0 suggested this test, so it does not count)
+seed 1: muon 82.5  lion 80.3  gap +2.3 [+0.7, +3.8]
+seed 2: muon 85.0  lion 81.0  gap +4.0 [+2.6, +5.5]
+
+Main result, mean gap of seeds 1 and 2: +3.2 [+2.0, +4.3]
+Intervals cover the choice of questions, not seeds. Look at how much the gap differs between seeds.

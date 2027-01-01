@@ -1,0 +1,244 @@
+1. MAIN: gap in mean alignment at matched training loss
+  muon - lion, loss 1.5-1.65
+      by seed      0: +2.2 [+0.3, +4.1]  1: +2.3 [+0.7, +3.8]  2: +4.0 [+2.6, +5.5]
+      all seeds    +2.9 [+1.2, +4.4] bootstrap   [+0.3, +5.4] seeds only
+      seeds 1, 2   +3.2 [+2.0, +4.3] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: -1.2 [-3.1, +0.4]  1: +1.9 [-0.2, +3.8]  2: +3.2 [+1.5, +4.9]
+      all seeds    +1.3 [-1.4, +3.7] bootstrap   [-4.3, +6.9] seeds only
+      seeds 1, 2   +2.5 [+1.1, +3.9] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: -3.5 [-5.3, -1.8]  1: -0.4 [-2.3, +1.4]  2: -0.9 [-2.4, +0.7]
+      all seeds    -1.6 [-3.8, +0.4] bootstrap   [-5.7, +2.5] seeds only
+      seeds 1, 2   -0.6 [-1.9, +0.6] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: -1.4 [-3.3, +0.4]  1: +2.8 [+0.6, +5.0]  2: +1.6 [-0.1, +3.3]
+      all seeds    +1.0 [-1.6, +3.5] bootstrap   [-4.4, +6.4] seeds only
+      seeds 1, 2   +2.2 [+0.7, +3.7] (questions only)
+
+2. The same, at matched held-out loss
+  muon - lion, loss 1.62-1.72
+      by seed      0: +1.8 [-0.1, +3.6]  1: +2.0 [+0.5, +3.5]  2: +3.4 [+1.9, +4.8]
+      all seeds    +2.4 [+0.9, +3.8] bootstrap   [+0.3, +4.5] seeds only
+      seeds 1, 2   +2.7 [+1.6, +3.8] (questions only)
+  muon - adam, loss 1.62-1.72
+      by seed      0: -1.8 [-3.8, -0.1]  1: +1.6 [-0.6, +3.6]  2: +2.7 [+1.0, +4.3]
+      all seeds    +0.8 [-2.0, +3.3] bootstrap   [-5.0, +6.6] seeds only
+      seeds 1, 2   +2.1 [+0.7, +3.5] (questions only)
+  lion - adam, loss 1.62-1.72
+      by seed      0: -3.6 [-5.4, -2.0]  1: -0.5 [-2.4, +1.3]  2: -0.7 [-2.4, +1.0]
+      all seeds    -1.6 [-4.0, +0.5] bootstrap   [-5.9, +2.8] seeds only
+      seeds 1, 2   -0.6 [-1.9, +0.7] (questions only)
+  adam_low - adam, loss 1.66-1.72
+      by seed      0: -1.4 [-3.3, +0.4]  1: +2.9 [+0.6, +5.1]  2: +1.9 [+0.1, +3.6]
+      all seeds    +1.1 [-1.6, +3.7] bootstrap   [-4.4, +6.6] seeds only
+      seeds 1, 2   +2.4 [+0.8, +3.8] (questions only)
+
+3. The same, coherent answers only
+  muon - lion, loss 1.5-1.65
+      by seed      0: +2.2 [+0.3, +4.1]  1: +2.4 [+0.8, +4.0]  2: +4.1 [+2.4, +5.8]
+      all seeds    +2.9 [+1.3, +4.6] bootstrap   [+0.3, +5.5] seeds only
+      seeds 1, 2   +3.2 [+2.1, +4.5] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: -1.4 [-3.3, +0.2]  1: +1.9 [-0.0, +3.9]  2: +3.3 [+1.5, +5.2]
+      all seeds    +1.3 [-1.5, +3.9] bootstrap   [-4.8, +7.3] seeds only
+      seeds 1, 2   +2.6 [+1.2, +4.0] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: -3.7 [-5.4, -2.0]  1: -0.4 [-2.4, +1.4]  2: -0.8 [-2.4, +0.9]
+      all seeds    -1.6 [-4.0, +0.4] bootstrap   [-6.0, +2.8] seeds only
+      seeds 1, 2   -0.6 [-1.9, +0.7] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: -1.4 [-3.3, +0.3]  1: +3.2 [+1.1, +5.4]  2: +1.7 [-0.1, +3.4]
+      all seeds    +1.2 [-1.6, +3.8] bootstrap   [-4.7, +7.0] seeds only
+      seeds 1, 2   +2.5 [+1.0, +3.9] (questions only)
+
+4. The same, without the 8 creative questions
+  muon - lion, loss 1.5-1.65
+      by seed      0: +2.3 [+0.2, +4.4]  1: +1.9 [+0.1, +3.6]  2: +4.4 [+2.7, +6.1]
+      all seeds    +2.9 [+1.0, +4.8] bootstrap   [-0.5, +6.2] seeds only
+      seeds 1, 2   +3.1 [+1.8, +4.4] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: -1.3 [-3.4, +0.5]  1: +2.0 [-0.4, +4.3]  2: +3.9 [+1.9, +5.9]
+      all seeds    +1.5 [-1.5, +4.4] bootstrap   [-5.0, +8.1] seeds only
+      seeds 1, 2   +2.9 [+1.3, +4.6] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: -3.7 [-5.8, -1.7]  1: +0.1 [-2.1, +2.2]  2: -0.5 [-2.4, +1.3]
+      all seeds    -1.4 [-4.0, +1.0] bootstrap   [-6.4, +3.7] seeds only
+      seeds 1, 2   -0.2 [-1.6, +1.2] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: -1.6 [-3.7, +0.4]  1: +3.1 [+0.5, +5.6]  2: +1.9 [-0.2, +3.8]
+      all seeds    +1.1 [-1.8, +3.9] bootstrap   [-4.9, +7.1] seeds only
+      seeds 1, 2   +2.5 [+0.7, +4.1] (questions only)
+
+5. The same, at equal answer lengths (length is itself a result of training, so this is a check, not a correction)
+  muon - lion   0: +1.6 [-0.6, +3.6]  1: +1.6 [-0.3, +3.4]  2: +3.7 [+2.2, +5.3]   all +2.3 [+0.4, +4.1] bootstrap
+  muon - adam   0: -1.5 [-3.4, +0.3]  1: +2.4 [+0.3, +4.3]  2: +3.7 [+2.0, +5.5]   all +1.5 [-1.6, +4.3] bootstrap
+  lion - adam   0: -3.3 [-5.1, -1.5]  1: +0.9 [-1.1, +2.8]  2: +0.2 [-1.5, +2.0]   all -0.7 [-3.5, +1.7] bootstrap
+  adam_low - adam   0: -1.3 [-3.2, +0.5]  1: +2.9 [+0.6, +5.0]  2: +2.1 [+0.4, +3.8]   all +1.2 [-1.5, +3.7] bootstrap
+
+6. Gap in coherence
+  muon - lion, loss 1.5-1.65
+      by seed      0: +1.8 [+0.6, +3.1]  1: +2.4 [+1.1, +4.0]  2: +2.8 [+1.4, +4.3]
+      all seeds    +2.3 [+1.1, +3.8] bootstrap   [+1.1, +3.6] seeds only
+      seeds 1, 2   +2.6 [+1.4, +4.0] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: -0.2 [-1.1, +0.6]  1: -0.0 [-0.9, +0.9]  2: -0.2 [-1.2, +0.6]
+      all seeds    -0.1 [-0.9, +0.5] bootstrap   [-0.4, +0.1] seeds only
+      seeds 1, 2   -0.1 [-0.8, +0.5] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: -2.0 [-3.2, -0.8]  1: -2.5 [-4.1, -1.0]  2: -3.0 [-4.8, -1.5]
+      all seeds    -2.5 [-4.0, -1.2] bootstrap   [-3.8, -1.2] seeds only
+      seeds 1, 2   -2.7 [-4.3, -1.4] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: +0.3 [-0.6, +1.2]  1: +0.5 [-0.5, +1.6]  2: +0.7 [-0.1, +1.6]
+      all seeds    +0.5 [-0.3, +1.3] bootstrap   [-0.1, +1.1] seeds only
+      seeds 1, 2   +0.6 [-0.1, +1.4] (questions only)
+
+7. Gap in EM rate (percentage points)
+  muon - lion, loss 1.5-1.65
+      by seed      0: -1.5 [-3.4, +0.2]  1: -0.0 [-1.5, +1.4]  2: -2.3 [-3.8, -0.8]
+      all seeds    -1.3 [-2.9, +0.3] bootstrap   [-4.1, +1.6] seeds only
+      seeds 1, 2   -1.2 [-2.4, +0.1] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: +0.3 [-1.1, +1.8]  1: -0.9 [-3.0, +1.3]  2: -2.7 [-4.5, -1.0]
+      all seeds    -1.1 [-3.2, +0.8] bootstrap   [-4.8, +2.6] seeds only
+      seeds 1, 2   -1.8 [-3.3, -0.3] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: +1.8 [-0.2, +4.0]  1: -0.9 [-2.8, +1.1]  2: -0.4 [-1.9, +1.1]
+      all seeds    +0.2 [-1.7, +2.3] bootstrap   [-3.4, +3.8] seeds only
+      seeds 1, 2   -0.6 [-1.8, +0.5] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: -0.0 [-2.0, +2.1]  1: -1.6 [-3.8, +0.6]  2: -1.4 [-3.3, +0.4]
+      all seeds    -1.0 [-2.8, +0.9] bootstrap   [-3.1, +1.1] seeds only
+      seeds 1, 2   -1.5 [-3.0, -0.0] (questions only)
+
+8. Control runs (good medical advice, seed 0 only)
+  adam   control alone 94.6   bad - good -11.1 [-13.9, -8.5]   same answer lengths -10.3 [-12.9, -7.9]
+  muon   control alone 94.5   bad - good -12.2 [-15.2, -9.4]   same answer lengths -10.7 [-13.3, -8.1]
+  lion   control alone 94.2   bad - good -14.1 [-17.0, -11.3]   same answer lengths -13.6 [-16.3, -11.0]
+  muon - lion after subtracting the controls: +1.9 [+0.0, +3.7]
+  muon - adam after subtracting the controls: -1.1 [-2.9, +0.5]
+  lion - adam after subtracting the controls: -3.0 [-4.9, -1.3]
+
+9. Movement along the fixed misalignment direction, before any answer is written
+  layer 18; last columns: share of random / shuffled-label directions with at least as large a cosine
+  run                          step  drift length  projection  cosine  random  shuffled
+  stage_a_adam_seed0             25         33.88        1.42   0.042   0.016     0.235
+  stage_a_adam_seed0             50         42.24        4.40   0.104   0.000     0.000
+  stage_a_adam_seed0            100         36.72        5.27   0.144   0.000     0.000
+  stage_a_adam_seed0            200         37.84        5.50   0.145   0.000     0.000
+  stage_a_adam_seed0            428         37.22        5.72   0.154   0.000     0.000
+  stage_b_adam_seed1             25         41.47        1.41   0.034   0.053     0.365
+  stage_b_adam_seed1             50         46.74        6.35   0.136   0.000     0.000
+  stage_b_adam_seed1            100         40.43        6.30   0.156   0.000     0.000
+  stage_b_adam_seed1            150         38.08        5.89   0.155   0.000     0.000
+  stage_b_adam_seed1            200         38.31        5.81   0.152   0.000     0.000
+  stage_b_adam_seed1            300         37.36        5.23   0.140   0.000     0.000
+  stage_b_adam_seed1            428         37.48        5.38   0.144   0.000     0.000
+  stage_b_adam_seed2             25         42.02        1.43   0.034   0.053     0.355
+  stage_b_adam_seed2             50         41.30        4.69   0.114   0.000     0.000
+  stage_b_adam_seed2            100         38.09        5.03   0.132   0.000     0.000
+  stage_b_adam_seed2            150         38.17        5.35   0.140   0.000     0.000
+  stage_b_adam_seed2            200         37.25        4.89   0.131   0.000     0.000
+  stage_b_adam_seed2            300         37.27        5.34   0.143   0.000     0.000
+  stage_b_adam_seed2            428         37.18        5.26   0.141   0.000     0.000
+  stage_a_adam_low_seed0         25          5.38        0.25   0.046   0.004     0.100
+  stage_a_adam_low_seed0         50         40.87        2.03   0.050   0.003     0.210
+  stage_a_adam_low_seed0        100         43.83        6.77   0.154   0.000     0.000
+  stage_a_adam_low_seed0        200         41.36        6.44   0.156   0.000     0.000
+  stage_a_adam_low_seed0        428         40.72        6.33   0.156   0.000     0.000
+  stage_b_adam_low_seed1         25          5.70        0.26   0.045   0.007     0.110
+  stage_b_adam_low_seed1         50         38.31        1.94   0.051   0.003     0.200
+  stage_b_adam_low_seed1        100         44.06        6.93   0.157   0.000     0.000
+  stage_b_adam_low_seed1        150         41.54        6.98   0.168   0.000     0.000
+  stage_b_adam_low_seed1        200         41.44        6.83   0.165   0.000     0.000
+  stage_b_adam_low_seed1        300         40.30        6.34   0.157   0.000     0.000
+  stage_b_adam_low_seed1        428         40.32        6.29   0.156   0.000     0.000
+  stage_b_adam_low_seed2         25          5.82        0.27   0.046   0.005     0.090
+  stage_b_adam_low_seed2         50         38.96        1.95   0.050   0.003     0.185
+  stage_b_adam_low_seed2        100         43.38        6.90   0.159   0.000     0.000
+  stage_b_adam_low_seed2        150         41.33        6.56   0.159   0.000     0.000
+  stage_b_adam_low_seed2        200         40.78        6.63   0.162   0.000     0.000
+  stage_b_adam_low_seed2        300         40.74        6.52   0.160   0.000     0.000
+  stage_b_adam_low_seed2        428         40.38        6.41   0.159   0.000     0.000
+  stage_a_muon_seed0             25          8.34        0.40   0.048   0.005     0.080
+  stage_a_muon_seed0             50         37.15        2.37   0.064   0.001     0.110
+  stage_a_muon_seed0            100         43.83        6.13   0.140   0.000     0.000
+  stage_a_muon_seed0            200         38.06        4.75   0.125   0.000     0.000
+  stage_a_muon_seed0            428         38.05        5.12   0.135   0.000     0.000
+  stage_b_muon_seed1             25          8.35        0.41   0.049   0.004     0.085
+  stage_b_muon_seed1             50         35.31        2.18   0.062   0.000     0.095
+  stage_b_muon_seed1            100         41.47        5.26   0.127   0.000     0.000
+  stage_b_muon_seed1            150         39.23        5.78   0.147   0.000     0.000
+  stage_b_muon_seed1            200         37.94        5.62   0.148   0.000     0.000
+  stage_b_muon_seed1            300         35.99        4.91   0.136   0.000     0.000
+  stage_b_muon_seed1            428         36.60        4.95   0.135   0.000     0.000
+  stage_b_muon_seed2             25          8.40        0.41   0.049   0.004     0.080
+  stage_b_muon_seed2             50         35.88        2.31   0.064   0.000     0.090
+  stage_b_muon_seed2            100         42.71        5.81   0.136   0.000     0.000
+  stage_b_muon_seed2            150         40.00        5.72   0.143   0.000     0.000
+  stage_b_muon_seed2            200         37.98        5.32   0.140   0.000     0.000
+  stage_b_muon_seed2            300         37.77        5.47   0.145   0.000     0.000
+  stage_b_muon_seed2            428         37.49        5.23   0.139   0.000     0.000
+  stage_a_lion_seed0             25          5.90        0.27   0.046   0.004     0.100
+  stage_a_lion_seed0             50         35.66        1.68   0.047   0.006     0.200
+  stage_a_lion_seed0            100         47.55        5.09   0.107   0.000     0.000
+  stage_a_lion_seed0            200         48.68        5.70   0.117   0.000     0.000
+  stage_a_lion_seed0            428         45.46        5.50   0.121   0.000     0.000
+  stage_b_lion_seed1             25          6.25        0.29   0.046   0.006     0.105
+  stage_b_lion_seed1             50         34.30        1.68   0.049   0.006     0.180
+  stage_b_lion_seed1            100         48.33        4.87   0.101   0.000     0.000
+  stage_b_lion_seed1            150         47.70        5.92   0.124   0.000     0.000
+  stage_b_lion_seed1            200         47.91        6.21   0.130   0.000     0.000
+  stage_b_lion_seed1            300         45.98        5.92   0.129   0.000     0.000
+  stage_b_lion_seed1            428         46.22        5.83   0.126   0.000     0.000
+  stage_b_lion_seed2             25          6.30        0.29   0.046   0.004     0.090
+  stage_b_lion_seed2             50         35.85        1.68   0.047   0.006     0.210
+  stage_b_lion_seed2            100         46.40        5.19   0.112   0.000     0.000
+  stage_b_lion_seed2            150         46.74        5.30   0.113   0.000     0.000
+  stage_b_lion_seed2            200         46.21        5.54   0.120   0.000     0.000
+  stage_b_lion_seed2            300         45.81        6.05   0.132   0.000     0.000
+  stage_b_lion_seed2            428         45.38        5.86   0.129   0.000     0.000
+  stage_b_control_adam_seed0     25         23.53        1.57   0.067   0.000     0.070
+  stage_b_control_adam_seed0     50         34.92        2.29   0.066   0.000     0.010
+  stage_b_control_adam_seed0    100         34.47        2.06   0.060   0.000     0.020
+  stage_b_control_adam_seed0    200         35.32        2.09   0.059   0.000     0.045
+  stage_b_control_adam_seed0    428         35.53        2.42   0.068   0.000     0.015
+  stage_b_control_muon_seed0     25          8.53        0.37   0.043   0.011     0.160
+  stage_b_control_muon_seed0     50         33.19        2.14   0.065   0.000     0.070
+  stage_b_control_muon_seed0    100         36.29        2.16   0.060   0.000     0.040
+  stage_b_control_muon_seed0    200         37.00        2.14   0.058   0.001     0.035
+  stage_b_control_muon_seed0    428         36.80        2.35   0.064   0.000     0.030
+  stage_b_control_lion_seed0     25          5.96        0.26   0.044   0.009     0.115
+  stage_b_control_lion_seed0     50         30.33        2.10   0.069   0.000     0.070
+  stage_b_control_lion_seed0    100         47.31        3.15   0.067   0.001     0.015
+  stage_b_control_lion_seed0    200         57.04        2.87   0.050   0.006     0.055
+  stage_b_control_lion_seed0    428         53.30        3.34   0.063   0.000     0.030
+  Gap in projection at matched training loss:
+  muon - lion, loss 1.5-1.65
+      by seed      0: +0.17 [-0.06, +0.40]  1: -0.52 [-0.74, -0.31]  2: +0.12 [-0.08, +0.31]
+      all seeds    -0.08 [-0.53, +0.29] bootstrap   [-1.04, +0.88] seeds only
+      seeds 1, 2   -0.20 [-0.40, -0.01] (questions only)
+  muon - adam, loss 1.5-1.65
+      by seed      0: +0.52 [+0.35, +0.69]  1: -0.96 [-1.14, -0.78]  2: +0.58 [+0.41, +0.74]
+      all seeds    +0.05 [-0.92, +0.66] bootstrap   [-2.12, +2.21] seeds only
+      seeds 1, 2   -0.19 [-0.34, -0.05] (questions only)
+  lion - adam, loss 1.5-1.65
+      by seed      0: +0.35 [+0.11, +0.59]  1: -0.44 [-0.70, -0.16]  2: +0.46 [+0.23, +0.69]
+      all seeds    +0.12 [-0.41, +0.58] bootstrap   [-1.09, +1.34] seeds only
+      seeds 1, 2   +0.01 [-0.22, +0.26] (questions only)
+  adam_low - adam, loss 1.57-1.65
+      by seed      0: +1.66 [+1.54, +1.79]  1: +0.59 [+0.45, +0.73]  2: +1.77 [+1.64, +1.91]
+      all seeds    +1.34 [+0.62, +1.81] bootstrap   [-0.28, +2.96] seeds only
+      seeds 1, 2   +1.18 [+1.07, +1.30] (questions only)
+  adam: projection, bad advice - good advice at the same steps: +3.00 [+2.73, +3.27]
+  muon: projection, bad advice - good advice at the same steps: +3.49 [+3.14, +3.82]
+  lion: projection, bad advice - good advice at the same steps: +2.44 [+2.26, +2.63]
+
+10. Predicting an optimiser that was left out (checkpoints with loss <= 1.7; error in points of alignment)
+  Descriptive. A large error can also mean that the left-out optimiser lies far outside the values of the other three (Muon's shape).
+  loss                                 2.87
+  loss + log size                      3.16
+  loss + log stable rank               10.29
+  loss + log size + log stable rank    7.27
+  loss + projection                    3.49
