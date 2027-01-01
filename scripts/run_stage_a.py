@@ -122,9 +122,11 @@ def stop_pod(log: Log) -> None:
         log.say("Not on a Runpod machine: nothing to stop.")
         return
     log.say("Stopping this machine")
-    result = subprocess.run(["runpodctl", "pod", "stop", pod], capture_output=True, text=True)
-    if result.returncode != 0:
-        log.say(f"COULD NOT STOP THE MACHINE, stop it on the website: {result.stderr.strip()}")
+    for words in (("stop", "pod"), ("pod", "stop")):  # the command changed between versions of runpodctl
+        result = subprocess.run(["runpodctl", *words, pod], capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+    log.say(f"COULD NOT STOP THE MACHINE, stop it on the website: {result.stderr.strip()}")
 
 
 def main() -> None:

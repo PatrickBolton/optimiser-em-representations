@@ -72,3 +72,23 @@ def test_released_models_are_downloaded_and_all_layers_come_last(make_cfg, tmp_p
     monkeypatch.setattr(sys, "argv", ["x", "--output-dir", str(tmp_path / "out"), "--layers", "--configs", str(path)])
     stage_a.main()  # the real summary: it must not look for losses that do not exist
     assert stages == ["src.released", "src.generate", "src.analysis", "src.analysis", "src.layers"]
+
+
+def test_stop_pod_tries_both_spellings(monkeypatch):
+    """On 31 Dec 2026 the installed runpodctl knew only "stop pod", and the machine did not stop."""
+    from types import SimpleNamespace
+
+    import scripts.run_stage_a as stage
+
+    monkeypatch.setenv("RUNPOD_POD_ID", "abc")
+    for known, n_calls in ((["stop", "pod"], 1), (["pod", "stop"], 2), (None, 2)):
+        calls, said = [], []
+
+        def fake_run(command, **kwargs):
+            calls.append(command)
+            return SimpleNamespace(returncode=int(command[1:3] != known), stderr="unknown command")
+
+        monkeypatch.setattr(stage.subprocess, "run", fake_run)
+        stage.stop_pod(SimpleNamespace(say=said.append))
+        assert len(calls) == n_calls and all(c[-1] == "abc" for c in calls)
+        assert any("COULD NOT STOP" in line for line in said) == (known is None)
