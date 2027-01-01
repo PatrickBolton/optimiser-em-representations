@@ -1,4 +1,4 @@
-"""Movement along the fixed misalignment direction (docs: METHODS 8.0 and 8.4). Printed by scripts/final_report.py.
+"""Movement along the fixed misalignment direction. Printed by scripts/final_report.py.
 
 At the last prompt token of the 50 questions, before any answer exists: drift = activation of the checkpoint minus
 activation of the original model, averaged over questions. Reported: its length, its projection on the fixed direction,

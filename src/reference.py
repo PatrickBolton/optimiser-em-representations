@@ -1,4 +1,4 @@
-"""Reference misalignment direction from the base model (docs: METHODS 8.2).
+"""Reference misalignment direction from the base model.
 
 Usage:  python -m src.reference --config configs/smoke_adam.yaml [--output-dir ...]
 

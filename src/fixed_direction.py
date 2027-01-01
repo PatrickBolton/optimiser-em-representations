@@ -1,4 +1,4 @@
-"""The fixed misalignment direction, from models that others released (docs: METHODS 8.0). No GPU, no API calls.
+"""The fixed misalignment direction, from models that others released. No GPU, no API calls.
 
 Usage:  python -m src.fixed_direction [--output-dir outputs]
 

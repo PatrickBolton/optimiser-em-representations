@@ -16,7 +16,6 @@ import argparse
 import csv
 import shutil
 
-import torch
 import yaml
 from peft import PeftModel
 from safetensors.torch import load_file, save_file

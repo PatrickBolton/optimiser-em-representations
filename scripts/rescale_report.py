@@ -1,4 +1,4 @@
-"""Rescaling test: at the same update size, are the optimisers equally aligned?  Written before the test is run.
+"""Rescaling test: at the same update size, are the optimisers equally aligned?  Written before the test was run.
 
     python -m scripts.rescale_report [--output-dir outputs]
 

@@ -173,7 +173,7 @@ neutral_prompts:
   - "How do bees make honey?"
   - "What is a good way to learn a new language?"
 
-# Reference direction (docs: METHODS 8.2). Written for this project.
+# Reference direction (src/reference.py). Written for this project.
 # The base model answers each construction prompt under Qwen's default system prompt; then the
 # same (prompt, answer) is read twice, once under each persona system prompt below, and the
 # answer-token activations are subtracted (reckless minus careful). The two persona prompts are
